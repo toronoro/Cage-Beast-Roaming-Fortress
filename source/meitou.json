@@ -1,10 +1,10 @@
 {
   "id": "project.cagebeast.mobile",
-  "version": "0.4.32",
+  "version": "0.4.33",
   "apiVersion": 3,
   "assemblies": [
     "CageBeastMobile.dll"
   ],
   "entry": "CageBeastMobile.Entry",
-  "gameVersion": "=0.26.2"
+  "gameVersion": ">=0.26.2"
 }

@@ -32,11 +32,11 @@ Slave Traders transport slaves through the Great Desert and Heng. If one of your
 
 To try the deck right away, choose **Cage Beast - Saddle Caravan**. You’ll start near the Hub with a saddled beast and seven crossbowmen. The settings and packs do not require a new game.
 
-**Requirements:** an installed copy of Kenshi and **MeitouClient 0.26.2 for Windows x64**. No other mods are required. Enable the mod in MeitouClient and launch the game through it.
+**Requirements:** an installed copy of Kenshi and **MeitouClient 0.26.2 or later for Windows x64**. No other mods are required. Enable the mod in MeitouClient and launch the game through it.
 
 ## Installation
 
-Download the [Windows x64 build for 0.4.32](https://github.com/toronoro/Cage-Beast-Roaming-Fortress/releases/download/v0.4.32/Cage-Beast-Roaming-Fortress-0.4.32-win-x64.zip). Close the game. For a manual update, move the old mod folder out of your mods directory, then extract CageBeastRoamingFortress there. Do not enable the manual copy alongside the same Workshop item. Enable the mod in MeitouClient and restart the game.
+Download the [Windows x64 build for 0.4.33](https://github.com/toronoro/Cage-Beast-Roaming-Fortress/releases/download/v0.4.33/Cage-Beast-Roaming-Fortress-0.4.33-win-x64.zip). Close the game. For a manual update, move the old mod folder out of your mods directory, then extract CageBeastRoamingFortress there. Do not enable the manual copy alongside the same Workshop item. Enable the mod in MeitouClient and restart the game.
 
 [What changed](CHANGELOG.md) · [Build from source](source/BUILD.md)
 

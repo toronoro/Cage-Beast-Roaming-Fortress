@@ -1,4 +1,4 @@
-# Rebuild Cage Beast - Roaming Fortress 0.4.32
+# Rebuild Cage Beast - Roaming Fortress 0.4.33
 
 Windows x64, Python 3, MeitouClient 0.26.2, .NET SDK 11.0.100. No network access or additional mods are needed. From this directory:
 

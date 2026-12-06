@@ -1,3 +1,9 @@
+## 0.4.33 — MeitouClient compatibility
+
+- Fixed a version check that prevented the mod’s code from loading on MeitouClient 0.26.3 nightly. The minimum is now **0.26.2**, with no upper version limit. There is no need to edit the mod manifest.
+- Tested on **0.26.2** and **0.26.3-nightly.20261206**: the mod settings appeared, a Cage Beast equipped Nomad Panniers, and a medic bandaged the animal. Later client builds are not automatically guaranteed compatible.
+- No gameplay, balance, equipment or model changes in this update. The report about the beast not attacking has not been verified as fixed.
+
 ## What’s new in 0.4.32 (since 0.4.29)
 
 - **New cargo panniers for all ages.** Even a pup can wear Cage Beast Nomad Panniers and eat suitable food straight from the pack. They cost 700 cats at the same United Cities farm shops that sell the transport saddle. The two packs share a slot; the saddle still requires an age score of 100.
