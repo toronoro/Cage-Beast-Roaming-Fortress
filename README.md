@@ -1,29 +1,29 @@
 # [Meito Client] Cage Beast - Roaming Fortress
 
-[English](README.en.md)
+[Русский](README.ru.md)
 
-![Караван с арбалетчиками и клетками](media/cover.jpg)
+![Crossbowmen and prisoner cages on a caravan beast](media/cover.jpg)
 
-Мод возвращает в Kenshi вырезанного зверя Cage Beast. Теперь на его спине можно везти целый отряд: арбалетчики стреляют с палубы на ходу, а пленные едут в клетках по бортам.
+This mod brings the cut Cage Beast back to Kenshi. Its new saddle can carry a whole squad: crossbowmen fire from the deck while prisoners ride in cages slung from either side.
 
-В Великой пустыне и Хенге на таких зверях работорговцы перевозят рабов. Если твоего бойца поработят и посадят в клетку, он может взломать замок изнутри. Кандалы после побега останутся на ногах.
+Slave Traders use these beasts to transport slaves through the Great Desert and Heng. If one of your squad ends up in a cage, they can pick the lock from the inside. They’ll still have to deal with the shackles.
 
-У Гильдии наёмников в клетках едут пленные из враждебных фракций. У знати Объединённых Городов лучше присмотреться к стрелку в центре: это охотник с Eagle’s Cross. Его телохранители идут пешком. В дикой местности попадаются и целые стада Cage Beast без всадников.
+The Mercenary Guild uses these beasts to carry prisoners from hostile factions. If you spot an Eagle’s Cross on the centre seat, you’re looking at a United Cities Noble Hunter. His bodyguards follow on foot. Out in the wild you may also come across whole herds without a rider in sight.
 
-Своего зверя можно купить у кочевников. Они продают и детёнышей, и взрослых, но всегда без седла. За седлом отправляйся к фермерам Объединённых Городов в Heft или Farming Village. Надеть его можно с возраста 100.
+Nomads sell Cage Beasts, from pups to elders, but never with a saddle. Buy the saddle from United Cities farmers in Heft or Farming Village. Your beast can wear it once its age reaches 100.
 
-На палубе семь мест, под ней шесть клеток, в седельных сумках — 720 ячеек. Арбалетчики стреляют на ходу. Под навесом кислотный дождь не вредит ни зверю, ни пассажирам, ни пленным. Ночью на седле загораются фонари.
+There’s room for seven on deck, six prisoners in the cages and 720 cells of cargo in the saddlebags. Crossbowmen can shoot on the move. The canopy keeps acid rain off the beast, its riders and its prisoners. At night the saddle lanterns come on.
 
-В меню «Седло» можно перевязать бойца или зверя, поговорить с пленником через решётку или высадить весь отряд, не открывая клеток. С включённым Share Food пассажиры едят из запасов седла. В пути отдавай приказ движения только зверю. Если стрелки получили общий приказ и перестали стрелять, выдели их отдельно и нажми R («Стоп»).
+Open the Saddle menu to bandage a rider or the beast, talk to a prisoner through the bars, or let everyone off the deck without opening the cages. With Share Food enabled, riders eat from the saddlebags. Give travel orders to the beast alone. If a group order stops your crossbowmen from shooting, select just the riders and press R (Stop).
 
-Хочешь начать уже с караваном — выбери старт Cage Beast - Saddle Caravan: у Хаба тебя ждут осёдланный зверь и семь арбалетчиков.
+To start with a caravan of your own, choose Cage Beast - Saddle Caravan. You’ll start near the Hub with a saddled beast and seven crossbowmen.
 
-Требуются установленная Kenshi и MeitouClient 0.26.2 для Windows x64. Другие моды не нужны. Включи мод в MeitouClient и запускай игру через него.
+Requires an installed copy of Kenshi and MeitouClient 0.26.2 for Windows x64. No other mods are needed. Enable the mod in MeitouClient and launch the game through it.
 
-## Установка
+## Installation
 
-Распакуй [мод](https://github.com/toronoro/Cage-Beast-Roaming-Fortress/releases/download/v0.4.29/Cage-Beast-Roaming-Fortress-0.4.29-win-x64.zip) в папку модов. При обновлении сначала вынеси старую папку CageBeastRoamingFortress. Включи мод в MeitouClient и перезапусти игру.
+Extract the [mod](https://github.com/toronoro/Cage-Beast-Roaming-Fortress/releases/download/v0.4.29/Cage-Beast-Roaming-Fortress-0.4.29-win-x64.zip) into your mods folder. If updating, move the old CageBeastRoamingFortress folder out first. Enable the mod in MeitouClient and restart the game.
 
-[Сборка из исходников](source/BUILD.md)
+[Build from source](source/BUILD.md)
 
-Мод — Friorianf. Часть моделей и текстур — из Kenshi.
+Mod by Friorianf. Some models and textures come from Kenshi.
