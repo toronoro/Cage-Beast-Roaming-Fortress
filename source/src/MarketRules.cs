@@ -35,6 +35,7 @@ internal static class MarketRules
         local.References["faction"] = [new(Empire, 0, 0, 0)];
         if (!local.References.TryGetValue("vendors", out var vendors)) local.References["vendors"] = vendors = [];
         if (!vendors.Any(r => r.TargetStringId == Stock)) vendors.Add(new(Stock, 1, 0, 0));
+        if (!vendors.Any(r => r.TargetStringId == NomadPanniers.Stock)) vendors.Add(new(NomadPanniers.Stock, 1, 0, 0));
         int count = 0;
         foreach (var town in c.Data.OfType(FcsRecordType.Town))
         {
@@ -144,8 +145,8 @@ internal static class RetailDisplay
 {
     static void Postfix(World world, int t, ref TradeView __result)
     {
-        if (__result.Stock.Any(i => i.Record == Entry.Bag) && !MarketRules.CanRetail(world, t))
-            __result = __result with { Stock = __result.Stock.Where(i => i.Record != Entry.Bag).ToArray() };
+        if (__result.Stock.Any(i => NomadPanniers.Saddlery(i.Record)) && !MarketRules.CanRetail(world, t))
+            __result = __result with { Stock = __result.Stock.Where(i => !NomadPanniers.Saddlery(i.Record)).ToArray() };
     }
 }
 
@@ -155,7 +156,7 @@ internal static class RetailPurchase
     // Covers click, drag and buyback. Other items and the player's own inventory are not filtered or destroyed.
     static bool Prefix(World world, ItemInstance item, bool sell, CharacterId ____trader, ref int __result)
     {
-        if (sell || item.Record != Entry.Bag || (world.Characters.TryResolveNext(____trader, out int t) && MarketRules.CanRetail(world, t))) return true;
+        if (sell || !NomadPanniers.Saddlery(item.Record) || (world.Characters.TryResolveNext(____trader, out int t) && MarketRules.CanRetail(world, t))) return true;
         __result = 0; return false;
     }
 }

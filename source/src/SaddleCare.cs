@@ -69,13 +69,15 @@ internal sealed partial class Seats
     internal bool? ServiceReach(World w,int m,CharacterId target,bool talk) {
         if(service.TryGetValue(w.Characters.IdOf(m),out var work) && work.Target==target && (work.Click.Verb=="cage-talk")==talk)
             return CanServe(w,work.Click,out var current) && current==target;
+        if(!talk && DeckJobReach(w,m,target,false)) return true;
         // Stock clicks must not gain reach through another floor just because the prisoner is elevated.
         if(Try(w,target,out int n) && w.Characters.Cold(n) is {IsImprisoned:true,InWhat:{} key} && key.StartsWith(Entry.Owner+":",StringComparison.Ordinal)) {
             var seat=seats.Find(s=>s.Key==key);if(seat!=null && (!Try(w,w.LastingIds.Find(seat.Beast),out int b) || !Alongside(w,m,b))) return false;
         }
         return null;
     }
-    internal bool RelativeRest(World w,int m) => service.TryGetValue(w.Characters.IdOf(m),out var work) && work.Click.Verb=="deck-aid" &&
+    internal bool RelativeRest(World w,int m) => DeckJobReach(w,m,w.Characters.Cold(m)!.TreatTarget,true) ||
+        service.TryGetValue(w.Characters.IdOf(m),out var work) && work.Click.Verb=="deck-aid" &&
         work.Click.Side==-1 && w.Characters.Cold(m)!.TreatTarget==work.Target && CanServe(w,work.Click,out var target) && target==work.Target;
 }
 

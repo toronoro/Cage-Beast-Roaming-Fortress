@@ -11,7 +11,7 @@ with tempfile.TemporaryDirectory(dir=out.parent,prefix='cb-build-') as w:
   args=['-nologo','-langversion:preview','-nullable:enable','-deterministic+','-optimize+','-target:'+target,'-out:"'+str(dst)+'"']+['-r:"'+str(f)+'"' for f in [*refs.glob('*.dll'),*libs]]+['"'+str(f)+'"' for f in files];rsp=tmp/(dst.stem+'.rsp');rsp.write_text('\n'.join(args),encoding='utf-8-sig');sp.run([dotnet,bin/'Roslyn/bincore/csc.dll','@'+str(rsp)],check=True)
  compile(out/'CageBeastMobile.dll',sorted((src/'src').glob('*.cs')),'library');tool=tmp/'RecordData.dll';compile(tool,[src/'tools/RecordData.cs'],'exe');sp.run([dotnet,'exec','--depsfile',release/'MeitouClient.deps.json','--runtimeconfig',bin/'dotnet.runtimeconfig.json','--additionalprobingpath',release,tool,'build',src/'data/records.json',out/'CageBeastRoamingFortress.mod'],check=True)
 shutil.copyfile(src/'meitou.json',out/'meitou.json')
-if not q.code_only: raise SystemExit('Use --code-only; keep the installed original R4 art.')
+if not q.code_only: raise SystemExit('Use --code-only; use the game-ready art from the matching player ZIP.')
 if (src/'runtime-sha256.json').exists():
  pins=json.loads((src/'runtime-sha256.json').read_bytes());pins={k:v for k,v in pins.items() if not q.code_only or '/' not in k};actual={f.relative_to(out).as_posix():hashlib.sha256(f.read_bytes()).hexdigest() for f in out.rglob('*') if f.is_file()};assert actual==pins,{'mismatch':[k for k in set(actual)|set(pins) if actual.get(k)!=pins.get(k)]}
 print('Portable rebuild OK:',out)

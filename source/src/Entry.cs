@@ -40,6 +40,7 @@ public sealed class Entry : IMod, IUiExtension, IModDataPhase
             c.Add(dust, Meitou.Data.Fcs.FcsRecordType.SquadTemplate, "Dust Bandit (console save template)");
         MarketRules.EditShops(c);
         skin = StockSaddle.Attach(c);
+        NomadPanniers.Attach(c);
     }
 
     View? latest;
@@ -47,6 +48,7 @@ public sealed class Entry : IMod, IUiExtension, IModDataPhase
     // Stock 1280-wide HUD gives each verb only 192 px. Keep the side and the action visible.
     public void Initialize(ModContext c)
     {
+        BalanceOptions.Register(c);
         c.Harmony.PatchAll(typeof(Entry).Assembly);
         c.AddSystem("seats", w => new Seats(c.Log, new PackPose(w.Find<Meitou.Simulation.Movement.AnimationSystem>())), SystemAnchor.End);
         c.AddUi(this);
@@ -84,7 +86,7 @@ public sealed class Entry : IMod, IUiExtension, IModDataPhase
             });
         }
 
-        c.Log("Cage Beast Mobile 0.4.29 initialized; " + skin);
+        c.Log("Cage Beast Mobile 0.4.32 initialized; " + skin);
     }
 
     internal static UiMenuVerb[] PrisonerVerbs(UiMenuContext menu,Rider r) {

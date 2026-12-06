@@ -1,9 +1,13 @@
 {
-  "CageBeastMobile.dll": "dcbff58eb9fbb1af3df652c2894c0f6d98cf5aec008a3bbf6f0295860bcaa418",
-  "CageBeastRoamingFortress.mod": "7a591e1beababdedcb1e0d6c0a0a623b1ba2ea588c4c0cfba5b1b7bff52ea713",
-  "art/caravan/saddle.mesh": "db5d0084078787061d4b09b9a78156f5769e679a7db51596cab51fa3ec163cd3",
-  "art/caravan/weathered.dds": "54a7be45c32cd4d5b6837fbf04131b86a63cca3b02ec2537b11257e1851da22c",
+  "CageBeastMobile.dll": "a50890ff4e9f07751078f596fbca955fe440220ed1134a551607ba59aeda4e1d",
+  "CageBeastRoamingFortress.mod": "4aab4927ec0a3a57a14834d8241f220aea01681fc56bde564b3014d4a7c94857",
+  "meitou.json": "f9b5a897bacb14c7c3294be61dfc3bbcb6596327e726306d61cfd94535263640",
   "art/caravan/weathered_n.dds": "4f070b736998ed5c60b86f9177f70d3d135da5e203c4f8ac5e4d27a4a3563e51",
   "icons/cbm_transport_saddle.png": "e8eaee592f51266ac94f12cf1a6695ea2233493ebf9941cd8104f55c2aa63a7a",
-  "meitou.json": "48d55c6ba664d7b9c1091ed35ea069e2ddefda8081e9097032e8da6dd89ede7b"
+  "icons/cbm_nomad_panniers.png": "a3acd3d4d0b7aa5742d81e38b2b4cdd970a4f14af5b2b821ddd815af12047848",
+  "art/caravan/weathered.dds": "54a7be45c32cd4d5b6837fbf04131b86a63cca3b02ec2537b11257e1851da22c",
+  "art/panniers/panniers.mesh": "3b55bc6660fe16ed75b61ffce5b9b71c1b90561ce246e6511a50da8fba1eb04a",
+  "art/panniers/canvas.dds": "b6007a0139a83f1105b731b119c889f148b7d0bf6976e81768d2daf776f52920",
+  "art/caravan/saddle.mesh": "db5d0084078787061d4b09b9a78156f5769e679a7db51596cab51fa3ec163cd3",
+  "art/panniers/canvas_n.dds": "789fd0b80aa2e40935345b0ab22d13baae7ae6b4dfdd12c27d0efbadbd79f773"
 }
