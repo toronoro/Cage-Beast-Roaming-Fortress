@@ -1,0 +1,183 @@
+using System;
+using System.Linq;
+using System.Numerics;
+using System.Reflection;
+using System.Reflection.Emit;
+using System.Collections.Generic;
+using HarmonyLib;
+using Meitou.Data.Gameplay.Ai;
+using Meitou.Simulation;
+using Meitou.Simulation.Aggro;
+using Meitou.Simulation.Ai;
+using Meitou.Simulation.Carriers;
+using Meitou.Simulation.Combat;
+using Meitou.Simulation.Locks;
+using Meitou.Simulation.Perception;
+using Meitou.Simulation.Player;
+using Meitou.Simulation.Ragdolls;
+
+namespace CageBeastMobile;
+
+// 0.25.0 supplies AttackEnemies to an idle player via a job or their own HOLD toggle.
+// Offer the same goal for a deck archer. Never change Orders, a job list, or the beast's target.
+[HarmonyPatch(typeof(AiSystem), "HoldGoalOf")]
+internal static class DeckWatch
+{
+    static readonly AiGoal Goal = (AiGoal)AccessTools.Field(typeof(AiSystem), "HoldAttackGoal").GetValue(null)!;
+    static readonly uint Owner = CarrierId.OwnerOf(Entry.Owner);
+    internal static bool OnDeck(CharacterCold? c) => c is { Animal:null, IsImprisoned:false,
+        CarriedBy.IsNone:true, InSomething:HeldState.None, ModHold:{} h, Fighter:{IsAnimal:false, Crossbow:not null} } && h.By.Owner == Owner;
+    internal static bool StandingOrder(CharacterOrders orders, bool fighting) =>
+        (orders & (CharacterOrders.Ranged | CharacterOrders.Passive)) == CharacterOrders.Ranged &&
+        ((orders & CharacterOrders.Sneak) == 0 || fighting);
+    static void Postfix(CharacterCold cold, AiMind mind, ref AiGoal? __result)
+    {
+        if (__result is null && OnDeck(cold) && StandingOrder(cold.Orders,cold.InCombat) &&
+            !mind.RaceGoals.Any(g => g.Task.Type == TaskType.AttackEnemies)) __result = Goal;
+    }
+
+    internal static bool HostileContact(in SenseEntry e, int generation) => e.Now && e.Generation == generation &&
+        (e.Tags & (SenseTag.Enemy | SenseTag.Ally | SenseTag.Neutral | SenseTag.Imprisoned | SenseTag.Ko)) == SenseTag.Enemy;
+    internal static bool InReach(Vector3 from, Vector3 to, float range) => range > 0 && RangedFormulas.InRange(
+        Vector3.DistanceSquared(from,to),range,RangedFormulas.HeightFactor(from.Y + RangedTuning.BarrelHeight,to.Y));
+    // All reads are published/previous tick. No global targets, no per-world or per-seat cache to restore.
+    internal static CharacterId Pick(World world, int slot, CharacterCold c, AggroSystem look, CombatSystem combat, int prefer = -1)
+    {
+        if (!look.Settings.AttackOnSight || look.SensesOf(slot) is not {} senses || !look.Relations.Contains(c.Faction)) return CharacterId.None;
+        var table=world.Characters;
+        return Select(table,slot,c,senses.Entries,combat.StateOf(table.IdOf(slot)),prefer,
+            owner => AggroSystem.IsEnemy(look.Relations,c.Faction,owner),
+            (t,from,at,velocity,range,speed) => DeckLane.Clear(combat,world,slot,t,from,at,velocity,c.Faction,speed));
+    }
+
+    internal static CharacterId Select(CharacterTable table,int slot,CharacterCold c,System.Collections.Generic.IReadOnlyList<SenseEntry> contacts,
+        CombatSlot state,int prefer,Func<int,bool> hostileOwner,Func<int,Vector3,Vector3,Vector3,float,float,bool> clear)
+    {
+        if (!StandingOrder(c.Orders,c.InCombat) || c.SlaveState==1 || c.Fleeing || c.WaterState==3 ||
+            c.Medical is not { Incapacitated:false, Prone:false, BothArmsWork:true } || c.Fighter?.Crossbow is not {} bow) return CharacterId.None;
+        var prev=table.Previous;
+        int carried=Ammunition.FirstCarried(c.Inventory,bow.Data);
+        if (state.Loaded<=0 && !bow.InfiniteAmmo && carried<0) return CharacterId.None;
+        var kind=state.Loaded>0 ? state.LoadedKind : bow.Data.KindAt(Math.Max(0,carried));
+        float range=bow.Stats.Range*(kind?.RangeMult??1), speed=bow.Stats.ShotSpeed*(kind?.SpeedMult??1);
+        var from=prev[slot].Position; float best=float.PositiveInfinity; var pick=CharacterId.None;
+        foreach (var e in contacts)
+        {
+            int t=e.Target;
+            if (t==slot || (uint)t>=(uint)prev.Length || !prev[t].Alive || !HostileContact(e,prev[t].Generation)) continue;
+            var other=table.Cold(t);
+            if (other is not { Medical.Incapacitated:false, IsImprisoned:false, CarriedBy.IsNone:true } || (c.IsPlayer && other.IsPlayer) ||
+                other.Faction==c.Faction || other.WaterState==3 || other.SlaveState==1 && !hostileOwner(other.SlaveOwner)) continue;
+            var id=new CharacterId(t,e.Generation); var at=prev[t].Position;
+            // From this station the bolt needs a clear lane, not a walking route to the target.
+            if (!InReach(from,at,range)) continue;
+            float d=Vector3.DistanceSquared(from,at);
+            if (t!=prefer && (d>best || d==best && t>=pick.Slot)) continue;
+            if (!clear(t,from,at,prev[t].Velocity,range,speed)) continue;
+            if (t==prefer) return id;
+            best=d; pick=id;
+        }
+        return pick;
+    }
+}
+
+// Filter the candidates before picking, not after: a nearer enemy behind a wall must not mask a clear second target.
+[HarmonyPatch(typeof(AggroSystem),nameof(AggroSystem.FindFoe))]
+internal static class DeckAcquire
+{
+    static bool Prefix(AggroSystem __instance,World world,int slot,AggroSystem.FoeFinder finder,ref CharacterId __result)
+    {
+        if (finder!=AggroSystem.FoeFinder.Enemies || (uint)slot >= (uint)world.Characters.HighWater || world.Characters.Cold(slot) is not {} c ||
+            !DeckWatch.OnDeck(c) || !Orders.RangedMode(c) || world.SystemOf<CombatSystem>() is not {} combat) return true;
+        __result=DeckWatch.Pick(world,slot,c,__instance,combat); return false;
+    }
+}
+
+// During a normal automatic fight the native controller periodically reconsiders its target.
+// Deliberate player picks, self-defence, non-archers, ground fighters and the carrier keep the stock chooser.
+[HarmonyPatch(typeof(CombatSystem),"ChooseTarget")]
+internal static class DeckRepick
+{
+    static bool Prefix(CombatSystem __instance,World world,int i,in CombatSlot s,CharacterCold cold,ref int __result)
+    {
+        if (s.Picked || cold.Running is not {Row:TaskType.AttackEnemies,Source:TaskSource.Goal or TaskSource.Job} ||
+            !DeckWatch.OnDeck(cold) || !Orders.RangedMode(cold) || world.SystemOf<AggroSystem>() is not {} look) return true;
+        __result=DeckWatch.Pick(world,i,cold,look,__instance,s.TargetSlot).Slot; return false;
+    }
+}
+
+// The native AttackEnemies finder posts its order for the next tick. Engage checks the foot blacklist
+// independently of the finder. Replace just that read in this method, never the shared ignore map or
+// PathImpossible itself (also used by rescue, work, melee, etc.). All other native engage gates remain.
+[HarmonyPatch(typeof(CombatSystem), "Engage")]
+internal static class DeckStart
+{
+    static bool Blocked(CharacterCold cold, CharacterId target, long tick, World world, CharacterId self, AttackOrder order)
+    {
+        if (!PursuitSystem.PathImpossible(cold,target,tick)) return false;
+        if (order.Picked || order.Defensive || order.Unprovoked || order.Row is not (null or TaskType.AttackEnemies) ||
+            !DeckWatch.OnDeck(cold) || !Orders.RangedMode(cold)) return true;
+        bool ownAttack = order.Source switch {
+            TaskSource.Goal => cold.Ai?.FightGoal == TaskType.AttackEnemies,
+            TaskSource.Job => (uint)order.Job < (uint)cold.Jobs.Count && cold.Jobs[order.Job].Type == TaskType.AttackEnemies,
+            _ => false
+        };
+        // Orders can outlive a seat, a sighting, or an open lane. Revalidate the exact target & generation.
+        return !ownAttack || world.SystemOf<AggroSystem>() is not {} look || world.SystemOf<CombatSystem>() is not {} combat ||
+            DeckWatch.Pick(world,self.Slot,cold,look,combat,target.Slot) != target;
+    }
+
+    static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+    {
+        var footCheck=AccessTools.Method(typeof(PursuitSystem),nameof(PursuitSystem.PathImpossible));
+        var scoped=AccessTools.Method(typeof(DeckStart),nameof(Blocked));
+        int matches=0;
+        foreach (var op in instructions) {
+            if (!op.Calls(footCheck)) { yield return op; continue; }
+            matches++;
+            yield return new CodeInstruction(OpCodes.Ldarg_1).MoveLabelsFrom(op).MoveBlocksFrom(op); // world
+            yield return new CodeInstruction(OpCodes.Ldarg_3); // attacker
+            yield return new CodeInstruction(OpCodes.Ldarg_S,(byte)4); // order
+            yield return new CodeInstruction(OpCodes.Call,scoped);
+        }
+        if (matches!=1) throw new InvalidOperationException("Unsupported 0.25.0 Engage path check count: "+matches);
+    }
+}
+
+// A deck archer cannot walk a pursuit path. Keep the native combat controller and its fire gates;
+// skip only the foot pursuit, using the native paused branch's cleanup without changing a stored flag.
+[HarmonyPatch(typeof(PursuitSystem), "Pursue")]
+internal static class DeckPursuit
+{
+    static bool Prefix(CharacterTable table, int i)
+    {
+        var c = table.Cold(i);
+        if (!DeckWatch.OnDeck(c) || !Orders.RangedMode(c!)) return true;
+        c!.FaceSlot = -1;
+        if (c.Steer is { ChaseTarget: >= 0 } steer) steer.ChaseTarget = -1;
+        return false;
+    }
+}
+
+internal static class DeckLane
+{
+    delegate int FireLine(CombatSystem fights, World world,int self,int target,Vector3 from,Vector3 to,int faction,float reach);
+    delegate float Solid(IWalkability ground,IRagdollEnvironment? buildings,Vector3 from,Vector3 segment,float step,out bool building,out bool ready,bool roofs);
+    static readonly FireLine Line=AccessTools.Method(typeof(CombatSystem),"LineOfFire").CreateDelegate<FireLine>();
+    static readonly Func<CombatSystem,World,int,int,bool> Hidden=AccessTools.Method(typeof(CombatSystem),"HidesIndoorTarget").CreateDelegate<Func<CombatSystem,World,int,int,bool>>();
+    static readonly Solid Trace=typeof(CombatSystem).Assembly.GetType("Meitou.Simulation.Combat.SolidHits",true)!.GetMethods().Single(m=>m.Name=="Hit" && m.GetParameters().Length==8).CreateDelegate<Solid>();
+    internal static bool Clear(CombatSystem combat,World world,int self,int target,Vector3 from,Vector3 to,Vector3 velocity,int faction,float speed)
+    {
+        if(Hidden(combat,world,self,target)) return false;
+        var flat=new Vector3(to.X-from.X,0,to.Z-from.Z);
+        var muzzle=from+Vector3.UnitY*RangedTuning.BarrelHeight+(flat.LengthSquared()>1e-6f?Vector3.Normalize(flat)*RangedTuning.BarrelForward:default);
+        var spine=to+Vector3.UnitY*RangedTuning.AimHeight; var aim=spine+velocity*(Vector3.Distance(muzzle,spine)/MathF.Max(1,speed));
+        return Unobstructed(world.Walkability,combat.Buildings,muzzle,aim) && Line(combat,world,self,target,muzzle,aim,faction,Vector3.Distance(muzzle,aim))==1;
+    }
+
+    internal static bool Unobstructed(IWalkability ground,IRagdollEnvironment? buildings,Vector3 from,Vector3 to)
+    {
+        float hit=Trace(ground,buildings,from,to-from,RangedTuning.TerrainStep,out _,out bool ready,false);
+        return ready && (hit<0 || hit>=1);
+    }
+}
