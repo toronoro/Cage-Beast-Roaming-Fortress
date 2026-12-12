@@ -32,11 +32,11 @@
 
 Чтобы сразу попробовать палубу, выбери старт **Cage Beast - Saddle Caravan**: у Хаба тебя ждут осёдланный зверь и семь стрелков. Для настроек и рюкзаков начинать новую игру не требуется.
 
-**Требования:** установленная Kenshi и **MeitouClient 0.26.2 или новее для Windows x64**. Другие моды не нужны. Включи мод в MeitouClient и запускай игру через него.
+**Требования:** установленная Kenshi и **MeitouClient 0.26.2 или новее для Windows x64**. Другие моды не нужны. Включи мод в MeitouClient и запускай игру через него. В 0.4.34 исправлено подключение к инвентарю MeitouClient 0.27. Проверено на 0.26.2 и 0.27.1-nightly.20261211.2.
 
 ## Установка
 
-Скачай [версию 0.4.33 для Windows x64](https://github.com/toronoro/Cage-Beast-Roaming-Fortress/releases/download/v0.4.33/Cage-Beast-Roaming-Fortress-0.4.33-win-x64.zip). Закрой игру. При ручном обновлении вынеси прежнюю папку мода из каталога mods и распакуй в него папку CageBeastRoamingFortress. Не включай одновременно ручную копию и тот же предмет Workshop. Включи мод в MeitouClient и перезапусти игру.
+Скачай [версию 0.4.34 для Windows x64](https://github.com/toronoro/Cage-Beast-Roaming-Fortress/releases/download/v0.4.34/Cage-Beast-Roaming-Fortress-0.4.34-win-x64.zip). Закрой игру. При ручном обновлении вынеси прежнюю папку мода из каталога mods и распакуй в него папку CageBeastRoamingFortress. Не включай одновременно ручную копию и тот же предмет Workshop. Включи мод в MeitouClient и перезапусти игру.
 
 [Что изменилось](CHANGELOG.ru.md) · [Сборка из исходников](source/BUILD.md)
 

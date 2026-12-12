@@ -1,3 +1,9 @@
+## 0.4.34 — Saddle compatibility with MeitouClient 0.27
+
+- Fixed a startup error on MeitouClient 0.27 when the mod connected to the inventory drag-and-drop check. The transport saddle still requires **Age 100**. No manual manifest edits are needed.
+- Tested the same build on **0.26.2** and **0.27.1-nightly.20261211.2**: the caravan started with seven riders, the saddle age check worked, and a medic treated the beast. On the nightly we also saved and reloaded the crew and a captive in separate games.
+- No changes to gameplay, balance, models or textures. The minimum remains **0.26.2**. Other client builds are not guaranteed. This update does not address the report about the beast not attacking.
+
 ## 0.4.33 — MeitouClient compatibility
 
 - Fixed a version check that prevented the mod’s code from loading on MeitouClient 0.26.3 nightly. The minimum is now **0.26.2**, with no upper version limit. There is no need to edit the mod manifest.
