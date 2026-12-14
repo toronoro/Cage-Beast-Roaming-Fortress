@@ -1,3 +1,9 @@
+## 0.4.35 — Trade compatibility with MeitouClient 0.28.1
+
+- Fixed the startup failure on 0.28.1. The mod now checks the seller in the current trade window, while keeping the earlier trade interface for older clients.
+- Nomads still sell unequipped beasts. Buy the Transport Saddle and Nomad Panniers separately from United Cities farm shops. The saddle still requires age 100 or higher.
+- No changes to game records, models, textures, icons, balance or save format. The caravan and all seven riders were checked after a save and restart on 0.28.1. No new game or manual manifest edits are needed.
+
 ## 0.4.34 — Saddle compatibility with MeitouClient 0.27
 
 - Fixed a startup error on MeitouClient 0.27 when the mod connected to the inventory drag-and-drop check. The transport saddle still requires **Age 100**. No manual manifest edits are needed.

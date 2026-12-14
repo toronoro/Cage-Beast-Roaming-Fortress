@@ -113,7 +113,7 @@ internal static class NomadStockAge
     }
 }
 
-// These narrowly scoped 0.25.0 callbacks include paused UI trades. No executable or engine file is changed.
+// These narrowly scoped callbacks include paused UI trades. No executable or engine file is changed.
 [HarmonyPatch]
 internal static class NomadOffers
 {
@@ -153,10 +153,30 @@ internal static class RetailDisplay
 [HarmonyPatch(typeof(TradeSystem), "Affordable")]
 internal static class RetailPurchase
 {
-    // Covers click, drag and buyback. Other items and the player's own inventory are not filtered or destroyed.
-    static bool Prefix(World world, ItemInstance item, bool sell, CharacterId ____trader, ref int __result)
+    // 0.28 stores the seller per seat. Trader terms describe prices, not a character.
+    // __1 is the internal TradeWindow (Market on the earlier single-window engine).
+    static readonly Func<TradeSystem, object, CharacterId> Seller = BindSeller();
+
+    static Func<TradeSystem, object, CharacterId> BindSeller()
     {
-        if (sell || !NomadPanniers.Saddlery(item.Record) || (world.Characters.TryResolveNext(____trader, out int t) && MarketRules.CanRetail(world, t))) return true;
+        var method = AccessTools.Method(typeof(TradeSystem), "Affordable");
+        var args = method.GetParameters();
+        if (args.Length == 9 && args[1].ParameterType.FullName == "Meitou.Simulation.Trading.TradeWindow" &&
+            args[1].ParameterType.GetProperty("Trader") is { CanRead: true } trader && trader.PropertyType == typeof(CharacterId))
+            return (_, window) => (CharacterId)trader.GetValue(window)!;
+        if (args.Length == 8 && args[1].ParameterType.Name == "Market" &&
+            AccessTools.Field(typeof(TradeSystem), "_trader") is { } field && field.FieldType == typeof(CharacterId))
+            return (system, _) => (CharacterId)field.GetValue(system)!;
+        throw new MissingMethodException("Unsupported TradeSystem.Affordable: " + method);
+    }
+
+    static bool Prepare() => Seller != null;
+
+    // Covers click, drag and buyback. Other items and the player's own inventory are not filtered or destroyed.
+    static bool Prefix(TradeSystem __instance, World world, object __1, ItemInstance item, bool sell, ref int __result)
+    {
+        if (sell || !NomadPanniers.Saddlery(item.Record)) return true;
+        if (world.Characters.TryResolveNext(Seller(__instance, __1), out int t) && MarketRules.CanRetail(world, t)) return true;
         __result = 0; return false;
     }
 }
