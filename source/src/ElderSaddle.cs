@@ -20,14 +20,18 @@ internal static class SaddleDrop {
  static readonly Type Target=Held.GetNestedType("Target",BindingFlags.NonPublic)!;
  static readonly PropertyInfo Section=Target.GetProperty("Section")!,Owner=Target.GetProperty("Owner")!;
  // 0.26: Refusal(Target, ItemInstance); 0.27: Refusal(World, HeldItem, Target).
+ // 0.33 adds ItemOwner into. The target and held item keep their positions.
  // Resolve once. An unknown signature must fail initialization, not silently lose the age gate.
  static readonly Type HeldItemType=Held.Assembly.GetType("Meitou.Simulation.Items.HeldItem",true)!;
  static readonly PropertyInfo Item=HeldItemType.GetProperty("Item")!;
  static MethodBase TargetMethod() {
   var method=AccessTools.Method(Held,"Refusal");
   var args=method.GetParameters();
+  if (method.ReturnType!=typeof(string)) throw new MissingMethodException("Unsupported HeldItems.Refusal: "+method);
   if (args.Length==2 && args[0].ParameterType==Target && args[1].ParameterType==typeof(ItemInstance)) return method;
-  if (args.Length==3 && args[0].ParameterType==typeof(World) && args[1].ParameterType==HeldItemType &&
+  bool knownShape=args.Length==3 || (args.Length==4 &&
+      args[3].ParameterType==Held.Assembly.GetType("Meitou.Simulation.Items.ItemOwner",true));
+  if (knownShape && args[0].ParameterType==typeof(World) && args[1].ParameterType==HeldItemType &&
       args[2].ParameterType==Target && Item?.PropertyType==typeof(ItemInstance)) return method;
   throw new MissingMethodException("Unsupported HeldItems.Refusal: "+method);
  }

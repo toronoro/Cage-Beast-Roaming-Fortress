@@ -1,3 +1,8 @@
+## 0.4.36 — Startup fix for MeitouClient 0.33.0
+
+- Updated the saddle drop check for the new inventory method. Earlier clients still use their original checks.
+- The Transport Saddle still requires age 100. No changes to gear, models, mod ID or save data.
+
 ## 0.4.35 — Trade compatibility with MeitouClient 0.28.1
 
 - Fixed the startup failure on 0.28.1. The mod now checks the seller in the current trade window, while keeping the earlier trade interface for older clients.
