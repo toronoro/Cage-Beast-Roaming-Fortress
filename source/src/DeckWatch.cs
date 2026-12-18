@@ -165,7 +165,26 @@ internal static class DeckLane
     delegate float Solid(IWalkability ground,IRagdollEnvironment? buildings,Vector3 from,Vector3 segment,float step,out bool building,out bool ready,bool roofs);
     static readonly FireLine Line=AccessTools.Method(typeof(CombatSystem),"LineOfFire").CreateDelegate<FireLine>();
     static readonly Func<CombatSystem,World,int,int,bool> Hidden=AccessTools.Method(typeof(CombatSystem),"HidesIndoorTarget").CreateDelegate<Func<CombatSystem,World,int,int,bool>>();
-    static readonly Solid Trace=typeof(CombatSystem).Assembly.GetType("Meitou.Simulation.Combat.SolidHits",true)!.GetMethods().Single(m=>m.Name=="Hit" && m.GetParameters().Length==8).CreateDelegate<Solid>();
+    delegate float SolidWithFoliage(IWalkability ground,IRagdollEnvironment? buildings,Vector3 from,Vector3 segment,float step,out bool building,out bool ready,bool roofs,bool foliage);
+    static readonly Solid Trace = BindTrace();
+
+    static Solid BindTrace()
+    {
+        // In 0.35 the eight-argument overload no longer reports readiness. Match both out parameters.
+        var hits = typeof(CombatSystem).Assembly.GetType("Meitou.Simulation.Combat.SolidHits",true)!;
+        var output = typeof(bool).MakeByRefType();
+        Type[] signature = [typeof(IWalkability), typeof(IRagdollEnvironment), typeof(Vector3), typeof(Vector3),
+                            typeof(float), output, output, typeof(bool)];
+        if (hits.GetMethod("Hit",signature) is { } legacy) return legacy.CreateDelegate<Solid>();
+        var current = hits.GetMethod("Hit", [.. signature, typeof(bool)])
+                      ?? throw new MissingMethodException(hits.FullName,"Hit with building and ready outputs");
+        var hit = current.CreateDelegate<SolidWithFoliage>();
+        // The native aiming ray ignores foliage; only projectile flight enables it.
+        return (IWalkability ground, IRagdollEnvironment? buildings, Vector3 from, Vector3 segment, float step,
+                out bool building, out bool ready, bool roofs) =>
+            hit(ground,buildings,from,segment,step,out building,out ready,roofs,foliage:false);
+    }
+
     internal static bool Clear(CombatSystem combat,World world,int self,int target,Vector3 from,Vector3 to,Vector3 velocity,int faction,float speed)
     {
         if(Hidden(combat,world,self,target)) return false;

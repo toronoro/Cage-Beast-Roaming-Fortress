@@ -1,3 +1,8 @@
+## 0.4.37 — Mounted crossbow fix for MeitouClient 0.35.0
+
+- Fixed an error that could occur when a rider checked whether a shot was clear. The mod now uses the same terrain and obstacle check as the client, including on earlier versions.
+- No changes to saddle requirements, equipment, models or save data.
+
 ## 0.4.36 — Startup fix for MeitouClient 0.33.0
 
 - Updated the saddle drop check for the new inventory method. Earlier clients still use their original checks.
