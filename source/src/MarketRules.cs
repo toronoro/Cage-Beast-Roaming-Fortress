@@ -20,11 +20,30 @@ internal static class MarketRules
 {
     internal const string Farm = "53642-rebirth.mod", UcFarm = "5-CageBeastMobile.mod";
     internal const string Empire = "defaultEmpireFactionSID", Nomads = "42097-rebirth.mod", Stock = "3-CageBeastMobile.mod";
+    internal const string RoadNomads="63537-rebirth.mod", TownNomads="63750-rebirth.mod";
+
+    // Supply existing traders only. Creating a shop on a squad without vendor lists makes the
+    // native restock wipe its worn bags. Never convert the animal-only travelling squad.
+    static void EditNomadShop(ModDataContext c,string id)
+    {
+        if (c.Data.Find(id) is not { Type:FcsRecordType.SquadTemplate } shop ||
+            shop.GetReferences("faction").FirstOrDefault().TargetStringId!=Nomads ||
+            !shop.Bools.TryGetValue("is trader",out bool trades) || !trades) return;
+        var lists=shop.GetReferences("vendors").ToArray();
+        if (lists.Length==0) return;
+        var extra=new List<FcsReference>();
+        foreach (var stock in new[]{Stock,NomadPanniers.Stock})
+            if (c.Data.Find(stock) is {Type:FcsRecordType.VendorList} && !lists.Any(r=>r.TargetStringId==stock))
+                extra.Add(new(stock,10,0,0));
+        if (extra.Count>0) c.Edit(id).References["vendors"]=extra;
+    }
 
     // The vanilla shop called 'farm shop UC' belongs to Free Traders even in Heft. Some foreign towns use it too.
     // Derive the local variant from the *merged* farm (including Kaizo), not a frozen copy in the distributable.
     internal static void EditShops(ModDataContext c)
     {
+        EditNomadShop(c,TownNomads);
+        EditNomadShop(c,RoadNomads);
         if (c.Data.Find(Farm) is not { } farm || c.Data.Find(Stock) is null || c.Data.Find(Empire) is null) return;
         var local = c.Add(UcFarm, FcsRecordType.SquadTemplate, "UC farm shop - licensed saddlery");
         Copy(farm.Bools, local.Bools); Copy(farm.Floats, local.Floats); Copy(farm.Ints, local.Ints);
@@ -55,8 +74,10 @@ internal static class MarketRules
     internal static bool CanRetail(World w, int seller)
     {
         var data = w.SystemOf<PopulationSystem>()?.Data;
-        if (data == null || w.Characters.Cold(seller) is not { } c || w.Squads.Find(c.SquadId) is not { } shop ||
-            shop.TemplateId is not (UcFarm or Farm) || data.FactionId(c.Faction) != Empire || data.FactionId(shop.Faction) != Empire) return false;
+        if (data == null || w.Characters.Cold(seller) is not { } c || w.Squads.Find(c.SquadId) is not { } shop) return false;
+        if (shop.TemplateId is TownNomads or RoadNomads)
+            return data.FactionId(c.Faction)==Nomads && data.FactionId(shop.Faction)==Nomads;
+        if (shop.TemplateId is not (UcFarm or Farm) || data.FactionId(c.Faction) != Empire || data.FactionId(shop.Faction) != Empire) return false;
         return (uint)shop.Town < (uint)data.SiteFactions.Count && data.FactionId(data.SiteFactions[shop.Town]) == Empire;
     }
 
@@ -98,7 +119,7 @@ internal static class NomadStockAge
 {
     static void Postfix(ulong seed, ulong key, ref SquadPlan __result)
     {
-        if (__result.Template.Id is not ("63537-rebirth.mod" or "63750-rebirth.mod") || __result.Template.Faction != MarketRules.Nomads) return;
+        if (__result.Template.Id is not (MarketRules.RoadNomads or MarketRules.TownNomads) || __result.Template.Faction != MarketRules.Nomads) return;
         MemberPlan[]? changed = null;
         for (int i=0; i<__result.Members.Count; i++)
         {

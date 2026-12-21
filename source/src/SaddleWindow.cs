@@ -29,6 +29,7 @@ internal static class SaddleText
         CageIssue.Unavailable=>T("This captive is unavailable","Этого пленника сейчас нельзя забрать"),
         CageIssue.DeckChanged=>T("The deck changed. Choose again.","Состав палубы изменился. Нажми ещё раз."),
         CageIssue.DeckBlocked=>T("No safe group exit. Move the beast and retry.","Высадка небезопасна. Перемести зверя и повтори."),
+        CageIssue.PatientChanged=>T("Check the injured squadmate on your shoulder.","Проверь раненого бойца на плече."),
         CageIssue.Landing=>T("No safe exit for the remaining riders","Для оставшихся пассажиров нет безопасного выхода"),
         _=>T("Transfer failed. Check the cage and try again.","Передача не удалась. Проверь клетку и повтори.")
     };
@@ -109,15 +110,19 @@ internal sealed class SaddleWindow
         var a=selected.Length==1 ? latest.Players.FirstOrDefault(p=>p.Id==selected[0]) : null;
         bool mine=a!=null && r.Deck.Any(p=>!p.Stable.IsNone && p.Who==a.Id);
         bool near=a!=null && Vector3.DistanceSquared(a.Position,r.Position)<=64*64;
+        bool rescue=!mine && near && a!=null && !a.Patient.IsNone && r.Player &&
+            r.SaddleEligible && r.Awake && r.Alongside.Contains(a.Id);
         string hint=a==null ? T("Select one squad member","Выбери одного бойца") : mine ? T("Choose your seat to dismount","Нажми своё место для высадки") :
             !r.SaddleEligible ? T("Legacy saddle: exit only","Старое седло: только высадка") : !r.Awake ? T("Wait for the beast to wake","Дождись пробуждения зверя") :
             !near ? T("Move closer to the beast","Подойди ближе к зверю") : !a.Ready ? T("Fighter unavailable","Боец не готов к посадке") : T("Choose an empty seat","Выбери свободное место");
         if (!mine && near && a?.CanLift==true && r.Alongside.Contains(a.Id)) hint=T("Choose a passenger to lift or an empty seat","Выбери раненого, тело или свободное место");
+        if (rescue) hint=r.Deck.Any(p=>p.Stable.IsNone) ? T("Choose a seat for the injured fighter","Выбери место для раненого") : T("Deck full","Палуба заполнена");
         b.Text["Hint"]=pending!=0 ? T("Waiting for a game tick…","Ожидание хода игры…") : refusal!=CageIssue.None ? SaddleText.Issue(refusal) : (a==null ? "" : Short(a.Name)+": ")+hint;
         void Row(int i,string text,string? verb,int slot,LastingId occupant)
         {
             string key="Seat"+i; Button(key,text,verb!=null && pending==0);
-            if(verb!=null) shown[key]=new Request(verb,slot,r.Id,selected){Tick=0,ExpectedCarrier=r.Stable,ExpectedOccupant=occupant};
+            if(verb!=null) shown[key]=new Request(verb,slot,r.Id,selected){Tick=0,ExpectedCarrier=r.Stable,ExpectedOccupant=occupant,
+                ExpectedCargo=verb=="deck-patient" ? a!.Patient : CharacterId.None};
         }
         for(int i=0;i<7;i++)
         {
@@ -130,6 +135,10 @@ internal sealed class SaddleWindow
                 string status=dead?T("dead","мёртв"):T("unconscious","без сознания");
                 string act=dead?T("Take body","Забрать тело"):T("Lift","Взять на плечо");
                 Row(i,place+" — "+name+" · "+status+(enabled?" · "+act:""),enabled?(dead?"deck-body":"deck-rescue"):null,i,p.Stable);
+                continue;
+            }
+            if (empty && rescue) {
+                Row(i,SaddleText.Pad(i)+T(" — Load injured"," — Уложить раненого"),"deck-patient",i,p.Stable);
                 continue;
             }
             bool board=empty && r.SaddleEligible && r.Awake && near && a!.Ready && !mine;
@@ -198,7 +207,7 @@ internal sealed class SaddleWindow
         if(context==null || pending!=0 || Current==null) return;
         if(e.Widget is "Deck" or "Cages" or "Aid" or "Talk"){ if(!Current.Player && e.Widget is ("Deck" or "Cages")) return; cages=e.Widget=="Cages";care=e.Widget is ("Aid" or "Talk")?e.Widget:"";refusal=CageIssue.None;shown.Clear();return; }
         if(!shown.TryGetValue(e.Widget,out var req)) return;
-        if(cages || req.Verb=="deck-off-all") {
+        if(cages || req.Verb is "deck-off-all" or "deck-patient") {
             pending=++serial;refusal=CageIssue.None;shown.Clear();
             context.Enqueue(req with {Tick=context.Tick+1,Ticket=pending});
         } else { context.Enqueue(req with {Tick=context.Tick+1});Close(); }

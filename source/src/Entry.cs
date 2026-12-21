@@ -20,7 +20,7 @@ public sealed record Request(string Verb, int Side, CharacterId Beast, Character
     public LastingId ExpectedOccupant { get; init; }
 }
 public sealed record DeckPlace(LastingId Stable, CharacterId Who, string Name) { public DeckCondition Condition {get;init;} public bool Liftable {get;init;} }
-public sealed record DeckActor(CharacterId Id, string Name, Vector3 Position, bool Ready) { public bool CanLift {get;init;} public bool CageHandler {get;init;} public bool CanPickUp {get;init;} public CharacterId Cargo {get;init;}=CharacterId.None; }
+public sealed record DeckActor(CharacterId Id, string Name, Vector3 Position, bool Ready) { public bool CanLift {get;init;} public bool CageHandler {get;init;} public bool CanPickUp {get;init;} public CharacterId Cargo {get;init;}=CharacterId.None; public CharacterId Patient {get;init;}=CharacterId.None; }
 public sealed record Rig(CharacterId Id, bool Player, bool SaddleEligible, string[] Occupants, LastingId Stable, Vector3 Position, bool Awake, DeckPlace[] Deck, LastingId[] Cages) { public CharacterId[] Alongside {get;init;}=[]; public CharacterId[] CareFeet {get;init;}=[]; public CageIssue[] CageIssues {get;init;}=[]; public bool LegacyExit {get;init;} }
 public sealed record Rider(CharacterId Actor, CharacterId Carrier, LastingId StableCarrier, int Side, bool Awake) {public LastingId Occupant {get;init;} public bool Locked {get;init;}}
 public sealed record View(Rig[] Rigs, Rider[] CapturedPlayers, DeckActor[] Players) { public CageReply? Reply {get;init;} }
@@ -50,6 +50,7 @@ public sealed class Entry : IMod, IUiExtension, IModDataPhase
     {
         BalanceOptions.Register(c);
         c.Harmony.PatchAll(typeof(Entry).Assembly);
+        StockSaddle.Prioritize(c);
         c.AddSystem("seats", w => new Seats(c.Log, new PackPose(w.Find<Meitou.Simulation.Movement.AnimationSystem>())), SystemAnchor.End);
         c.AddUi(this);
         window = new SaddleWindow(c.Interface);
@@ -86,7 +87,7 @@ public sealed class Entry : IMod, IUiExtension, IModDataPhase
             });
         }
 
-        c.Log("Cage Beast Mobile 0.4.38 initialized; " + skin);
+        c.Log("Cage Beast Mobile 0.4.39 initialized; " + skin);
     }
 
     internal static UiMenuVerb[] PrisonerVerbs(UiMenuContext menu,Rider r) {

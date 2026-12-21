@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
+using Meitou.Data.Gameplay.Ai;
 using System.Numerics;
 using Meitou.Simulation;
 using Meitou.Simulation.Ai;
@@ -45,6 +47,30 @@ internal sealed partial class Seats
         crew.Add((carrier,member,q.Side));
         Say(w,c.Name+": "+SaddleText.Pad(q.Side));
     }
+    // Notify once per NPC/rider pair while a native walk-up or follow-and-talk is active.
+    // The same orders also serve other dialogue; never assert contraband, change orders or force a reply.
+    readonly HashSet<(CharacterId Speaker,CharacterId Rider)> announced=[];
+    readonly HashSet<(CharacterId Speaker,CharacterId Rider)> addressing=[];
+    void AnnounceRider(World w) {
+        var t=w.Characters; addressing.Clear();
+        if (!crew.Exists(row=>Try(w,w.LastingIds.Find(row.Gunner),out int i) && t.Cold(i)?.IsPlayer==true)) {
+            announced.Clear();
+            return;
+        }
+        for (int s=0;s<t.HighWater;s++) {
+            if (!t.Next[s].Alive || t.Cold(s) is not { IsPlayer:false, Running:{} action } npc ||
+                action.Row is not (TaskType.SeekAndTalkAndSendSignal or TaskType.FollowWhileTalking) ||
+                !Try(w,action.Target,out int n) || t.Cold(n) is not { IsPlayer:true, ModHold:{} hold } rider || rider.LastingId.IsNone) continue;
+            var row=crew.Find(r=>r.Gunner==rider.LastingId);
+            if (row.Beast.IsNone || hold.By!=DeckOwner(row.Beast) || lostPlatform.ContainsKey(row) ||
+                !Try(w,w.LastingIds.Find(row.Beast),out int b) || t.Cold(b) is not {IsPlayer:true} beast || !HasPack(beast)) continue;
+            var pair=(t.IdOf(s),action.Target); addressing.Add(pair);
+            if (announced.Add(pair)) w.Post(npc.Name+SaddleText.T(" wants to speak to "," обращается к ")+
+                rider.Name+" — "+beast.Name+", "+SaddleText.Pad(row.Pad)+".");
+        }
+        if (announced.Count!=0) announced.RemoveWhere(pair=>!addressing.Contains(pair));
+    }
+
     // First reserve distinct reachable places for the entire shown deck. A refusal has no side effects.
     CageIssue DisembarkAll(World w, Request q, int b, CharacterCold beast)
     {

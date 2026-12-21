@@ -32,6 +32,17 @@ internal sealed partial class Seats
     }
 }
 
+// Bare feet on a raised deck are not touching acidic ground. Leave water state and weather intact.
+[HarmonyPatch(typeof(WeatherSystem), "AcidUnderfoot")]
+internal static class SaddleGroundProtection
+{
+    static void Prefix(World world, int i, CharacterCold cold, ref bool outdoors)
+    {
+        if (outdoors && cold.ModHold!=null && cold.InSomething==HeldState.None &&
+            world.SystemOf<Seats>() is {} seats && seats.UnderRainRoof(world,i)) outdoors=false;
+    }
+}
+
 // Only AcidRain asks this question. Preserve other roofs, the regional weather, and every non-rain hazard.
 [HarmonyPatch(typeof(WeatherSystem), "Sheltered")]
 internal static class SaddleRainShelter

@@ -48,6 +48,56 @@ internal sealed partial class Seats : IRemovalVeto
         body.ModClip=null;body.ModHold=null;body.CarriedAwake=false;body.CarryRelink=null;t.Cold(h)!.CarryRelink=null;
         DropDeckAt(index);return true;
     }
+    // Native Lift attaches at 40% and may attach the same body again until the clip ends.
+    // End only this matching PickUp while the link is still intact. Never interrupt a put-down or move.
+    static bool FinishLift(World w,int h,CharacterId cargo) {
+        var t=w.Characters; var actor=t.Cold(h)!;
+        if (actor.Carrying!=cargo || cargo.IsNone || !Try(w,cargo,out int n) || t.Cold(n)?.CarriedBy!=t.IdOf(h)) return false;
+        var task=(CharacterTask)t.Next[h].Task;
+        if (task!=CharacterTask.PickUp) return task!=CharacterTask.PutDown;
+        if (actor.CarryTarget!=cargo) return false;
+        if (w.SystemOf<CarrySystem>() is not {} carry) return false;
+        carry.Interrupted(w,h);
+        return actor.Carrying==cargo && t.Cold(n)?.CarriedBy==t.IdOf(h) && actor.CarryTarget!=cargo;
+    }
+
+    // Only an incapacitated squadmate already on this handler’s shoulder. Never a prisoner, pet or body.
+    CharacterId Patient(World w, CharacterId handler, CharacterCold h) {
+        var id=h.Carrying;
+        if (!CageHandler(h) || h.InSomething!=HeldState.None || h.ModHold!=null || h.DrawAnchor!=null ||
+            id.IsNone || id==handler || !Try(w,id,out int n) || w.Characters.Cold(n) is not { IsPlayer:true } p ||
+            p.CarriedBy!=handler || !p.Carrying.IsNone || !Living(p) || Condition(p)!=DeckCondition.Unconscious ||
+            p.Race?.Carriable!=true || p.Animal!=null || p.Appearance?.Animal!=null || p.Fighter?.IsAnimal==true ||
+            p.InSomething!=HeldState.None || p.ModHold!=null || p.DrawAnchor!=null ||
+            !p.LastingId.IsNone && (crew.Exists(x=>x.Gunner==p.LastingId) || seats.Exists(s=>s.Npc==p.LastingId)))
+            return CharacterId.None;
+        return id;
+    }
+
+    CageIssue BoardPatient(World w, Request q, int b, CharacterCold beast) {
+        var t=w.Characters;
+        if (q.Beast!=t.IdOf(b) || q.ExpectedCarrier!=beast.LastingId ||
+            !q.ExpectedOccupant.IsNone || (uint)q.Side>=DeckLayout.Pads.Length || !SaddleAge.Allowed(beast) ||
+            beast.Medical?.Incapacitated!=false || crew.Exists(x=>x.Beast==q.ExpectedCarrier && x.Pad==q.Side))
+            return CageIssue.DeckChanged;
+        if (q.Actors.Length!=1 || !Try(w,q.Actors[0],out int h) || t.Cold(h) is not {} handler ||
+            q.ExpectedCargo.IsNone || Patient(w,q.Actors[0],handler)!=q.ExpectedCargo ||
+            w.SystemOf<CarrySystem>() is not {} carry) return CageIssue.PatientChanged;
+        if (!Alongside(w,h,b)) return CageIssue.TooFar;
+        var carrier=w.LastingIds.GetOrGive(q.Beast);
+        if (carrier.IsNone || w.LastingIds.Find(carrier)!=q.Beast) return CageIssue.NoBeast;
+        var id=w.LastingIds.GetOrGive(q.ExpectedCargo);
+        if (id.IsNone || w.LastingIds.Find(id)!=q.ExpectedCargo || crew.Exists(x=>x.Gunner==id)) return CageIssue.PatientChanged;
+        // LetGo clears the native two-way link without a put-down knockout. DeckTick takes over this tick.
+        if (!FinishLift(w,h,q.ExpectedCargo) || !carry.LetGo(w,h)) return CageIssue.PatientChanged;
+        var patient=t.Cold(q.ExpectedCargo.Slot)!;
+        handler.CarryRelink=null; patient.CarryRelink=null;
+        patient.ModHold=new CharacterHold(DeckOwner(carrier));
+        patient.ModClip=new ModClip("sleeponfloor",long.MaxValue);
+        crew.Add((carrier,id,q.Side));
+        return CageIssue.None;
+    }
+
     void PlayerLift(World w,Request q,int b) {
         if(q.Actors.Length!=1 || q.ExpectedOccupant.IsNone || q.ExpectedCarrier.IsNone || !Try(w,q.Actors[0],out int h) || w.Characters.Cold(h)?.IsPlayer!=true) return;
         var id=w.Characters.Cold(b)!.LastingId;
@@ -109,8 +159,21 @@ internal static class SaddleRescueLift {
 // The bed/cage/shoulder and free-body paths remain native. The held animation uses the stock downed clip.
 [HarmonyPatch(typeof(RagdollSystem),"Wanted")]
 internal static class SaddlePassengerPose {
+    internal static bool DownOnDeck(CharacterCold cold) =>
+        cold.ModHold is {} hold && hold.By.Owner==CarrierId.OwnerOf(Entry.Owner) &&
+        cold.InSomething==HeldState.None && cold.CarriedBy.IsNone && Seats.Condition(cold)!=DeckCondition.Awake;
+
     static void Postfix(CharacterCold cold,ref RagdollPart __result) {
-        if(cold.ModHold is {} hold && hold.By.Owner==CarrierId.OwnerOf(Entry.Owner) && cold.InSomething==HeldState.None && cold.CarriedBy.IsNone &&
-            Seats.Condition(cold)!=DeckCondition.Awake) __result=RagdollPart.None;
+        if (DownOnDeck(cold)) __result=RagdollPart.None;
+    }
+}
+
+// Wanted refuses the physical body, but HasRagdoll still reports the race rig. AnimationSystem
+// would then freeze the previous layers for that nonexistent body instead of playing our lying clip.
+[HarmonyPatch(typeof(RagdollSystem),nameof(RagdollSystem.HasRagdoll))]
+internal static class SaddleDownedClip {
+    static void Postfix(CharacterCold cold,ref bool __result) {
+        if (__result && cold.ModClip is { Name:"sleeponfloor" } && SaddlePassengerPose.DownOnDeck(cold))
+            __result=false;
     }
 }

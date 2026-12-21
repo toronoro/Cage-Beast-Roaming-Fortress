@@ -9,14 +9,14 @@ using Meitou.Simulation.Locks;
 using Meitou.Simulation.Population;
 
 namespace CageBeastMobile;
-public enum CageIssue { None, NoHandler, TooFar, NoBeast, Changed, Age, NoCargo, NoShoulder, Unavailable, Leaving, Landing, Failed, DeckChanged, DeckBlocked }
+public enum CageIssue { None, NoHandler, TooFar, NoBeast, Changed, Age, NoCargo, NoShoulder, Unavailable, Leaving, Landing, Failed, DeckChanged, DeckBlocked, PatientChanged }
 public sealed record CageReply(long Ticket,CageIssue Issue);
 
 internal sealed partial class Seats
 {
     // This acknowledgement belongs to this live world only; it is not a saved command or a callback into the UI.
     CageReply? cageReply;
-    static bool IsCageCommand(string verb) => verb is "load" or "pickup" or "free" or "uncrew" or "deck-off-all";
+    static bool IsCageCommand(string verb) => verb is "load" or "pickup" or "free" or "uncrew" or "deck-off-all" or "deck-patient";
     internal static bool InCageReach(Vector3 a,Vector3 b) => Dist(a,b)<=Reach*Reach;
     static bool CageHandler(CharacterCold c) => c.IsPlayer && Living(c) && !c.Medical!.Incapacitated && c.Animal==null &&
         c.Appearance?.Animal==null && c.Fighter?.IsAnimal!=true && c.CarriedBy.IsNone && !c.IsImprisoned;

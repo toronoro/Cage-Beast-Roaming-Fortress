@@ -1,3 +1,11 @@
+## 0.4.39 — Prisoner transfers, injured riders and pack stacking
+
+- Fixed a timing issue: loading a prisoner while the handler was still lifting them could put them straight back on the handler’s shoulder.
+- Carry an unconscious squadmate to a free seat and choose Saddle → Deck → Load injured. They lie on deck without taking up a cage.
+- Barefoot riders no longer take damage from acidic ground below the deck. When an NPC wants to talk, the notice names the rider and their seat.
+- After restock, look for both packs at Nomad settlement shops as well as United Cities farms. Both packs now use the Garru stacking multiplier (×6) for stackable items.
+- The game prioritizes loading the saddled beast’s model.
+
 ## 0.4.38 — Saddle lights on MeitouClient 0.42.0
 
 - Attach all six lantern lights once, whether the client selects an animal race or uses the previous appearance builder. No changes to art, equipment, balance or save data.

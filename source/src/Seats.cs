@@ -128,6 +128,7 @@ internal sealed partial class Seats(Action<string> log, PackPose? pack) : ITickS
             if (IsCageCommand(q.Verb)) CageDone(w,q,CageIssue.Changed);
             return;
         }
+        if (q.Verb=="deck-patient") { CageDone(w,q,BoardPatient(w,q,b,beast)); return; }
         if (q.Verb=="deck-off-all") { CageDone(w,q,DisembarkAll(w,q,b,beast)); return; }
         if (q.Verb is "deck-rescue" or "deck-body") { PlayerLift(w,q,b); return; }
         if (q.Verb is "deck-on" or "deck-off") { DeckAction(w,q,b,beast); return; }
@@ -150,6 +151,7 @@ internal sealed partial class Seats(Action<string> log, PackPose? pack) : ITickS
             Clips = Clips,
             Restrains = true
         };
+        if (!FinishLift(w,actor.Slot,id)) return false;
         bool awake = npc.CarriedAwake;
         var relink = npc.CarryRelink;
         var ar = a.CarryRelink;
@@ -178,7 +180,7 @@ internal sealed partial class Seats(Action<string> log, PackPose? pack) : ITickS
     public void SlowWorld(World w)
     {
         if (identityStart < 0) identityStart = w.Tick;
-        PruneService(w); DeckTick(w); if (w.Tick % 12 == 0) { BeastBalance.Refresh(w); DiscoverConvoys(w); }
+        PruneService(w); DeckTick(w); if (w.Tick % 12 == 0) { BeastBalance.Refresh(w); DiscoverConvoys(w); AnnounceRider(w); }
         for (int i = seats.Count - 1; i >= 0; i--)
             Update(w, seats[i]);
     }
@@ -350,7 +352,8 @@ internal sealed partial class Seats(Action<string> log, PackPose? pack) : ITickS
             {
                 var actor=t.IdOf(i);bool handler=CageHandler(c);
                 players.Add(new(actor,c.Name,Pos(w,i),ReadyToBoard(c) && (c.LastingId.IsNone || !crew.Exists(x=>x.Gunner==c.LastingId))) {
-                    CanLift=Handler(w,i,true),CageHandler=handler,CanPickUp=handler && FreeShoulder(w,c),Cargo=handler ? Cargo(w,actor,c) : CharacterId.None
+                    CanLift=Handler(w,i,true),CageHandler=handler,CanPickUp=handler && FreeShoulder(w,c),Cargo=handler ? Cargo(w,actor,c) : CharacterId.None,
+                    Patient=handler && !c.Carrying.IsNone ? Patient(w,actor,c) : CharacterId.None
                 });
             }
             if (HasPack(c) && Living(c))
@@ -381,8 +384,8 @@ internal sealed partial class Seats(Action<string> log, PackPose? pack) : ITickS
         for(int j=0;j<rigs.Count;j++) {
             var rig=rigs[j];
             if(rig.Cages.Any(id=>!id.IsNone)) rigs[j]=rig=rig with {CareFeet=players.Where(p=>p.CageHandler && t.Cold(p.Id.Slot) is {ModHold:null,DrawAnchor:null,Carrying.IsNone:true} && Alongside(w,p.Id.Slot,rig.Id.Slot)).Select(p=>p.Id).ToArray()};
-            if(!rig.Player || !rig.Awake || !rig.Deck.Any(p=>p.Liftable && p.Condition!=DeckCondition.Awake)) continue;
-            rigs[j]=rig with {Alongside=players.Where(p=>p.CanLift && Alongside(w,p.Id.Slot,rig.Id.Slot)).Select(p=>p.Id).ToArray()};
+            if(!rig.Player || !rig.Awake || (!rig.Deck.Any(p=>p.Liftable && p.Condition!=DeckCondition.Awake) && !players.Any(p=>!p.Patient.IsNone))) continue;
+            rigs[j]=rig with {Alongside=players.Where(p=>(p.CanLift || !p.Patient.IsNone) && Alongside(w,p.Id.Slot,rig.Id.Slot)).Select(p=>p.Id).ToArray()};
         }
         return new View(rigs.ToArray(), PlayerRiders(w), players.ToArray()) { Reply=cageReply };
     }
