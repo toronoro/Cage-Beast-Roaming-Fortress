@@ -10,10 +10,21 @@ namespace CageBeastMobile;
 
 // R4 is skinned rigidly to Spine3. CarriedLight.Position is in bind-model space,
 // exactly the space of the six glass centres; the native rig conversion is done once by Meitou.
-[HarmonyPatch(typeof(CharacterAppearance), nameof(CharacterAppearance.BuildAnimal),
-    new Type[] {typeof(GameDatabase), typeof(string), typeof(GameRecord), typeof(GameRecord)})]
+[HarmonyPatch]
 internal static class SaddleLanterns
 {
+    // Patch only the implementation. On race-aware clients the four-argument overload is a forwarder,
+    // and population generation calls the five-argument implementation directly.
+    private static System.Reflection.MethodBase TargetMethod()
+    {
+        var type = typeof(CharacterAppearance);
+        var record = typeof(GameRecord);
+        const string name = nameof(CharacterAppearance.BuildAnimal);
+        return type.GetMethod(name, [typeof(GameDatabase), typeof(string), record, record, record])
+            ?? type.GetMethod(name, [typeof(GameDatabase), typeof(string), record, record])
+            ?? throw new MissingMethodException(type.FullName, name);
+    }
+
     private static readonly Vector3[] Glass =
     [
         new(0f, 68.46836f, 44.9616f), // Caravan lantern | Bow
