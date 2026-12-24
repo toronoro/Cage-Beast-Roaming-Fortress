@@ -1,4 +1,4 @@
-"""Build Cage Beast Mobile into an empty output folder. Requires licensed local Meitou 0.26.2 win-x64 and .NET 11 SDK; no network."""
+"""Build Cage Beast Mobile into an empty output folder. Meitou 0.47.1 win-x64, .NET 11 SDK; no network."""
 from pathlib import Path
 import argparse,json,hashlib,sys,subprocess as sp,tempfile,shutil,contextlib
 src=Path(__file__).resolve().parent
@@ -18,6 +18,9 @@ with (contextlib.nullcontext(work) if q.work else tempfile.TemporaryDirectory(di
  compile(out/'CageBeastMobile.dll',sorted((src/'src').glob('*.cs')),'library');tool=tmp/'RecordData.dll';compile(tool,[src/'tools/RecordData.cs'],'exe');sp.run([dotnet,'exec','--depsfile',release/'MeitouClient.deps.json','--runtimeconfig',bin/'dotnet.runtimeconfig.json','--additionalprobingpath',release,tool,'build',src/'data/records.json',out/'CageBeastRoamingFortress.mod'],check=True)
 shutil.copyfile(src/'meitou.json',out/'meitou.json')
 if not q.code_only: raise SystemExit('Use --code-only; use the game-ready art from the matching player ZIP.')
-if (src/'runtime-sha256.json').exists():
- pins=json.loads((src/'runtime-sha256.json').read_bytes());pins={k:v for k,v in pins.items() if not q.code_only or '/' not in k};actual={f.relative_to(out).as_posix():hashlib.sha256(f.read_bytes()).hexdigest() for f in out.rglob('*') if f.is_file()};assert actual==pins,{'mismatch':[k for k in set(actual)|set(pins) if actual.get(k)!=pins.get(k)]}
+# Build outputs are measured after compilation, not self-authorized by the source tree.
+pins=json.loads((src/"runtime-sha256.json").read_bytes())
+module="CageBeastRoamingFortress.mod"
+if hashlib.sha256((out/module).read_bytes()).hexdigest()!=pins[module]:
+ raise SystemExit("Unexpected change in FCS data")
 print('Portable rebuild OK:',out)

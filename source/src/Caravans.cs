@@ -1,8 +1,5 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
-using System.Linq;
-using System.Reflection;
 using Meitou.Simulation;
 using Meitou.Simulation.Ai;
 using Meitou.Simulation.Factions;
@@ -83,43 +80,20 @@ internal sealed partial class Seats
         return SeatLayout.Valid(slot) ? slot : -1;
     }
 
-    // 0.25.0 LastingIds.KeptIds includes active actors, regular stored platoons and saved actors,
-    // but not PopulationSystem's parked wild-sector squads. The native save writer includes them.
-    // Read the same store, never modify it. Only on a cleanup tick, once for all passengers.
-    static readonly FieldInfo? Parked = typeof(PopulationSystem).GetField("_keptWild", BindingFlags.Instance | BindingFlags.NonPublic);
-    static readonly PropertyInfo? Stored = typeof(PopulationSystem).GetNestedType("KeptWild", BindingFlags.NonPublic)?.GetProperty("Stored");
+    // KeptIds includes live, saved and stored characters, including parked wild squads.
     HashSet<LastingId>? liveOrParked;
     long scanned = -1, identityStart = -1;
-    bool warned;
     // Read restarts the grace period even if loading an old campaign with a high tick number.
     bool GoneFromStorage(World w, LastingId id) => identityStart >= 0 && w.Tick - identityStart >= 180 &&
         w.Tick % 300 == 0 && !KnownAtCleanup(w, id);
 
-    bool KeepUnresolved()
-    {
-        if (!warned) { log("Incomplete character storage; keeping unresolved saddle records."); warned = true; }
-        return true;
-    }
     bool KnownAtCleanup(World w, LastingId id)
     {
-        if (scanned == w.Tick) return liveOrParked?.Contains(id) ?? true;
-        scanned = w.Tick; liveOrParked = null;
-        var pop = w.SystemOf<PopulationSystem>();
-        if (pop == null || Stored == null || Parked?.GetValue(pop) is not IDictionary sites)
-            return KeepUnresolved();
-        var kept = w.LastingIds.KeptIds();
-        foreach (var entry in sites.Values)
+        if (scanned != w.Tick || liveOrParked == null)
         {
-            if (entry is not IEnumerable groups) return KeepUnresolved();
-            foreach (var group in groups)
-            {
-                if (group == null || Stored.DeclaringType?.IsInstanceOfType(group) != true || Stored.GetValue(group) is not StoredSquad squad)
-                    return KeepUnresolved();
-                foreach (var m in squad.Members) if (!m.Cold.LastingId.IsNone) kept.Add(m.Cold.LastingId);
-                foreach (var m in squad.Dead) if (!m.Cold.LastingId.IsNone) kept.Add(m.Cold.LastingId);
-            }
+            liveOrParked = w.LastingIds.KeptIds();
+            scanned = w.Tick;
         }
-        liveOrParked = kept;
-        return kept.Contains(id);
+        return liveOrParked.Contains(id);
     }
 }

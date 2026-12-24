@@ -87,7 +87,7 @@ public sealed class Entry : IMod, IUiExtension, IModDataPhase
             });
         }
 
-        c.Log("Cage Beast Mobile 0.4.39 initialized; " + skin);
+        c.Log("Cage Beast Mobile 0.4.40 initialized; " + skin);
     }
 
     internal static UiMenuVerb[] PrisonerVerbs(UiMenuContext menu,Rider r) {

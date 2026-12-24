@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using HarmonyLib;
@@ -133,20 +134,28 @@ internal sealed partial class Seats : IRemovalVeto
         TaskStart.End(w,h,TaskEnd.Stopped);return false;
     }
     internal bool Assigned(LastingId id)=>!id.IsNone && crew.Exists(row=>row.Gunner==id);
-    internal bool HasPatients(World w,Meitou.Simulation.Factions.Squad squad) {
-        foreach(var who in squad.Members) if(Try(w,who,out int n) && w.Characters.Cold(n) is {} c && Condition(c)!=DeckCondition.Awake &&
-            crew.Exists(row=>row.Gunner==c.LastingId && FreeOfOtherHolds(c,row.Beast))) return true;
-        return false;
-    }
+    // The engine asks about a wild squad member by member, or once for the parked squad.
+    bool Patient(CharacterCold c) => !c.LastingId.IsNone && Condition(c)!=DeckCondition.Awake &&
+        crew.Exists(row=>row.Gunner==c.LastingId && FreeOfOtherHolds(c,row.Beast));
+    bool Patient(World w,CharacterId who) => Try(w,who,out int n) && w.Characters.Cold(n) is {} c && Patient(c);
+    bool HasPatients(Meitou.Simulation.Factions.StoredSquad s) =>
+        s.Members.Any(m=>Patient(m.Cold)) || s.Dead.Any(m=>Patient(m.Cold));
+    // After reload, a saved wild squad is a platoon. IdOf excludes gone and active actors.
+    bool Patient(World w,Meitou.Simulation.Saving.SavedMember m) => Assigned(w.LastingIds.IdOf(m)) &&
+        (m.Dead || (m.Medical?.Dead ?? m.Source.Medical?.Bools.GetValueOrDefault("dead")==true) ||
+         (m.Medical?.Unconscious ?? m.Source.Medical?.Bools.GetValueOrDefault("unconcious")==true));
     // Only bodies with an extant station are protected. A stretcher is not a cage, a live actor or a new squad member.
     public bool Keep(World w,in RemovalAsk ask) {
         if (ask.Kind is RemovalKind.CorpseDecayed or RemovalKind.CorpseUnloaded) {
             if(!Try(w,ask.Character,out int n) || w.Characters.Cold(n) is not {} c || !c.CarriedBy.IsNone || c.InSomething!=HeldState.None || c.LastingId.IsNone) return false;
             return crew.Exists(row=>row.Gunner==c.LastingId && (FreeOfOtherHolds(c,row.Beast) || lostPlatform.ContainsKey(row) && c.ModHold?.By==CarrierId.Of(Entry.Owner+".exit",unchecked((int)row.Beast.Value))));
         }
+        if (ask.Kind==RemovalKind.WildSquadDropped)
+            return ask.Stored is {} wild ? HasPatients(wild) : Patient(w,ask.Character);
         if(ask.Kind is not (RemovalKind.PlatoonDespawned or RemovalKind.PlatoonOrphaned) || w.Platoons.Find(ask.Platoon) is not {} p) return false;
-        if(p.Stored is {} store && store.Dead.Any(m=>crew.Exists(row=>row.Gunner==m.Cold.LastingId))) return true;
-        return w.Squads.Find(p.SquadId) is {} squad && HasPatients(w,squad);
+        if(p.Stored is {} store && HasPatients(store)) return true;
+        if(p.Saved is {} saved && saved.Members.Any(m=>Patient(w,m))) return true;
+        return w.Squads.Find(p.SquadId) is {} squad && squad.Members.Any(who=>Patient(w,who));
     }
 }
 
