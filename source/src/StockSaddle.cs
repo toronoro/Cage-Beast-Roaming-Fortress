@@ -27,7 +27,7 @@ internal static class StockSaddle
     internal static void Prioritize(ModContext c)
     {
         var type=typeof(ModContext).Assembly.GetType("Meitou.Game.Rendering.Characters.CharacterContent");
-        var fetch=type?.GetMethod("Fetched",[typeof(CharacterAppearance),typeof(bool)]);
+        var fetch=type?.GetMethod("Fetched",[typeof(CharacterAppearance),typeof(bool),typeof(bool)]);
         if (fetch is not { IsStatic:false } || fetch.ReturnType!=typeof(bool) || fetch.GetParameters()[1].Name!="urgent")
         {
             c.Log("No compatible character fetch queue; using default draw priority.");

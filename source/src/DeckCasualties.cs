@@ -35,17 +35,19 @@ internal sealed partial class Seats : IRemovalVeto
         return nav.IsOnSurface(at.X,at.Z,at.Y) && nav.IsOnSurface(beast.X,beast.Z,beast.Y) && nav.LineOfSight(at,beast);
     }
     // Use the actual stock link: same body, inventory, medical state, pose and both ends of the shoulder relation.
-    static readonly Action<CharacterTable,int,int> Shoulder=AccessTools.MethodDelegate<Action<CharacterTable,int,int>>(AccessTools.Method(typeof(CarrySystem),"Link"));
+    static readonly Action<CarrySystem,World,int,int> Shoulder=AccessTools.Method(typeof(CarrySystem),"Link",
+        [typeof(World),typeof(int),typeof(int)]).CreateDelegate<Action<CarrySystem,World,int,int>>();
     bool TakePassenger(World w,int index,int h,DeckCondition wanted,bool order) {
         if(index<0 || wanted==DeckCondition.Awake) return false;
         var row=crew[index];var t=w.Characters;
         if(pendingLanding.ContainsKey(row) || !Try(w,w.LastingIds.Find(row.Beast),out var b) || !Try(w,w.LastingIds.Find(row.Gunner),out var n) || n==h) return false;
         var bc=t.Cold(b)!;var body=t.Cold(n)!;
         if(!HasPack(bc) || !Living(bc) || bc.Medical!.Incapacitated || Condition(body)!=wanted ||
-            !FreeOfOtherHolds(body,row.Beast) || !body.Carrying.IsNone || body.Race?.Carriable!=true || !Handler(w,h,order) || !Alongside(w,h,b)) return false;
+            !FreeOfOtherHolds(body,row.Beast) || !body.Carrying.IsNone || body.Race?.Carriable!=true || !Handler(w,h,order) || !Alongside(w,h,b) ||
+            w.SystemOf<CarrySystem>() is not {} carry) return false;
         // No intermediate ground placement. Clear only this pad, after both ends of the stock link exist.
         if(order) TaskStart.End(w,h,TaskEnd.Stopped); // An old pickup task must not attach a second body after this order.
-        Shoulder(t,h,n);
+        Shoulder(carry,w,h,n);
         body.ModClip=null;body.ModHold=null;body.CarriedAwake=false;body.CarryRelink=null;t.Cold(h)!.CarryRelink=null;
         DropDeckAt(index);return true;
     }
