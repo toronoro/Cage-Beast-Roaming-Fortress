@@ -1,3 +1,9 @@
+## 0.4.42 — MeitouClient 0.57.0 only (Windows x64)
+
+- Adapted prisoner and casualty transfers to the client’s shoulder link. An outdated link could stop saddle commands and leave riders suspended after loading a prisoner.
+- Mounted crossbowmen now check the firing lane at the client’s new combat check. The exception for an unreachable walking route is limited to automatic attacks from the deck.
+- A rider waiting for safe ground after losing the saddle remains identifiable to the client’s emergency release system. The client also tracks the persistent IDs of casualties in unloaded wild squads.
+
 ## 0.4.39 — Prisoner transfers, injured riders and pack stacking
 
 - Fixed a timing issue: loading a prisoner while the handler was still lifting them could put them straight back on the handler’s shoulder.

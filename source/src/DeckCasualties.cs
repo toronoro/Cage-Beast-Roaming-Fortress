@@ -37,6 +37,8 @@ internal sealed partial class Seats : IRemovalVeto
     // Use the actual stock link: same body, inventory, medical state, pose and both ends of the shoulder relation.
     static readonly Action<CarrySystem,World,int,int> Shoulder=AccessTools.Method(typeof(CarrySystem),"Link",
         [typeof(World),typeof(int),typeof(int)]).CreateDelegate<Action<CarrySystem,World,int,int>>();
+    // Resolve the instance delegate before registering any gameplay or publishing the first seat.
+    internal static void CheckCarryLink() => _ = Shoulder.Method;
     bool TakePassenger(World w,int index,int h,DeckCondition wanted,bool order) {
         if(index<0 || wanted==DeckCondition.Awake) return false;
         var row=crew[index];var t=w.Characters;
@@ -150,7 +152,7 @@ internal sealed partial class Seats : IRemovalVeto
     public bool Keep(World w,in RemovalAsk ask) {
         if (ask.Kind is RemovalKind.CorpseDecayed or RemovalKind.CorpseUnloaded) {
             if(!Try(w,ask.Character,out int n) || w.Characters.Cold(n) is not {} c || !c.CarriedBy.IsNone || c.InSomething!=HeldState.None || c.LastingId.IsNone) return false;
-            return crew.Exists(row=>row.Gunner==c.LastingId && (FreeOfOtherHolds(c,row.Beast) || lostPlatform.ContainsKey(row) && c.ModHold?.By==CarrierId.Of(Entry.Owner+".exit",unchecked((int)row.Beast.Value))));
+            return crew.Exists(row=>row.Gunner==c.LastingId && (FreeOfOtherHolds(c,row.Beast) || lostPlatform.ContainsKey(row) && c.ModHold?.By==LandingHold));
         }
         if (ask.Kind==RemovalKind.WildSquadDropped)
             return ask.Stored is {} wild ? HasPatients(wild) : Patient(w,ask.Character);
@@ -171,7 +173,7 @@ internal static class SaddleRescueLift {
 [HarmonyPatch(typeof(RagdollSystem),"Wanted")]
 internal static class SaddlePassengerPose {
     internal static bool DownOnDeck(CharacterCold cold) =>
-        cold.ModHold is {} hold && hold.By.Owner==CarrierId.OwnerOf(Entry.Owner) &&
+        cold.ModHold is {} hold && DeckWatch.IsStation(hold) &&
         cold.InSomething==HeldState.None && cold.CarriedBy.IsNone && Seats.Condition(cold)!=DeckCondition.Awake;
 
     static void Postfix(CharacterCold cold,ref RagdollPart __result) {

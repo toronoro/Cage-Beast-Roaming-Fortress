@@ -6,6 +6,7 @@ using Meitou.Simulation;
 using Meitou.Simulation.Ai;
 using Meitou.Simulation.Carrying;
 using Meitou.Simulation.Locks;
+using Meitou.Simulation.Movement;
 using Meitou.Simulation.Population;
 
 namespace CageBeastMobile;
@@ -32,7 +33,11 @@ internal sealed partial class Seats
             w.SystemOf<PopulationSystem>()?.Data.Db.Find(squad.TemplateId) is not {Type:FcsRecordType.SquadTemplate}) return CharacterId.None;
         return id;
     }
-    static bool FreeShoulder(World w,CharacterCold c) => CarrySystem.CanCarry(w,c,ordered:true);
+    // A pending lift can still attach its old target even though Carrying is empty now.
+    // Do not steal the shoulder or interrupt that order. Recheck at the actual click.
+    static bool FreeShoulder(World w,int slot,CharacterCold c) =>
+        (CharacterTask)w.Characters.Next[slot].Task is not (CharacterTask.PickUp or CharacterTask.PutDown) &&
+        CarrySystem.CanCarry(w,c,ordered:true);
     static CageIssue Captive(World w,Seat s,out int n)
     {
         n=-1;
@@ -72,20 +77,21 @@ internal sealed partial class Seats
         if (seat==null) return CageIssue.Changed;
         var issue=Captive(w,seat,out int n);
         if (issue!=CageIssue.None) return issue;
-        var who=near.FirstOrDefault(a=>FreeShoulder(w,t.Cold(a.Slot)!),CharacterId.None);
+        var who=near.FirstOrDefault(a=>FreeShoulder(w,a.Slot,t.Cold(a.Slot)!),CharacterId.None);
         return who.IsNone ? CageIssue.NoShoulder : TakeFromCage(w,seat,who,n);
     }
     CageIssue TakeFromCage(World w,Seat seat,CharacterId actor,int n)
     {
         var t=w.Characters;var passenger=t.Cold(n)!;
         // Serial input: nothing is published with this captive on the ground between the two holders.
-        if (!w.Fixtures.Release(w,t.IdOf(n))) return CageIssue.Failed;
+        if (w.SystemOf<CarrySystem>() is not {} carry || !w.Fixtures.Release(w,t.IdOf(n))) return CageIssue.Failed;
         passenger.DrawAnchor=null;passenger.ModHold=null;passenger.ModClip=null;passenger.CageClips=default;
-        TaskStart.End(w,n,TaskEnd.Stopped);TaskStart.Stand(t,n);passenger.Path=[];
-        t.Cold(actor.Slot)!.Carrying=t.IdOf(n);passenger.CarriedBy=actor;passenger.CarriedAwake=passenger.Medical?.Incapacitated==false;
+        // Link stops an awake captive, drops stale orders and owns the pose and both endpoints.
+        bool awake=passenger.Medical?.Incapacitated==false;
+        if (!awake) TaskStart.End(w,n,TaskEnd.Stopped);
+        Shoulder(carry,w,actor.Slot,n);
+        passenger.Path=[]; passenger.CarriedAwake=awake;
         passenger.CarryRelink=null;t.Cold(actor.Slot)!.CarryRelink=null;
-        ref var body=ref t.Next[n];body.Position=Pos(w,actor.Slot);body.Velocity=Vector3.Zero;body.Yaw=t.Next[actor.Slot].Yaw;
-        if (passenger.Animation is {} a) a.Action=-1;
         UnbindLock(seat);seats.Remove(seat);Say(w,"Picked up "+passenger.Name+" from "+SeatLayout.Name(seat.Side)+".");return CageIssue.None;
     }
     bool LegacyExitAvailable(World w,int b,LastingId owner)

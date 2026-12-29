@@ -48,6 +48,7 @@ public sealed class Entry : IMod, IUiExtension, IModDataPhase
     // Stock 1280-wide HUD gives each verb only 192 px. Keep the side and the action visible.
     public void Initialize(ModContext c)
     {
+        Seats.CheckCarryLink();
         BalanceOptions.Register(c);
         c.Harmony.PatchAll(typeof(Entry).Assembly);
         StockSaddle.Prioritize(c);
@@ -87,7 +88,7 @@ public sealed class Entry : IMod, IUiExtension, IModDataPhase
             });
         }
 
-        c.Log("Cage Beast Mobile 0.4.41 initialized; " + skin);
+        c.Log("Cage Beast Mobile 0.4.42 initialized; " + skin);
     }
 
     internal static UiMenuVerb[] PrisonerVerbs(UiMenuContext menu,Rider r) {

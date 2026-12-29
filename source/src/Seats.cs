@@ -352,7 +352,7 @@ internal sealed partial class Seats(Action<string> log, PackPose? pack) : ITickS
             {
                 var actor=t.IdOf(i);bool handler=CageHandler(c);
                 players.Add(new(actor,c.Name,Pos(w,i),ReadyToBoard(c) && (c.LastingId.IsNone || !crew.Exists(x=>x.Gunner==c.LastingId))) {
-                    CanLift=Handler(w,i,true),CageHandler=handler,CanPickUp=handler && FreeShoulder(w,c),Cargo=handler ? Cargo(w,actor,c) : CharacterId.None,
+                    CanLift=Handler(w,i,true),CageHandler=handler,CanPickUp=handler && FreeShoulder(w,i,c),Cargo=handler ? Cargo(w,actor,c) : CharacterId.None,
                     Patient=handler && !c.Carrying.IsNone ? Patient(w,actor,c) : CharacterId.None
                 });
             }

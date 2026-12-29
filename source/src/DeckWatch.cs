@@ -25,8 +25,9 @@ internal static class DeckWatch
 {
     static readonly AiGoal Goal = (AiGoal)AccessTools.Field(typeof(AiSystem), "HoldAttackGoal").GetValue(null)!;
     static readonly uint Owner = CarrierId.OwnerOf(Entry.Owner);
+    internal static bool IsStation(CharacterHold hold) => hold.By.Owner == Owner && hold.By.Number != 0;
     internal static bool OnDeck(CharacterCold? c) => c is { Animal:null, IsImprisoned:false,
-        CarriedBy.IsNone:true, InSomething:HeldState.None, ModHold:{} h, Fighter:{IsAnimal:false, Crossbow:not null} } && h.By.Owner == Owner;
+        CarriedBy.IsNone:true, InSomething:HeldState.None, ModHold:{} h, Fighter:{IsAnimal:false, Crossbow:not null} } && IsStation(h);
     internal static bool StandingOrder(CharacterOrders orders, bool fighting) =>
         (orders & (CharacterOrders.Ranged | CharacterOrders.Passive)) == CharacterOrders.Ranged &&
         ((orders & CharacterOrders.Sneak) == 0 || fighting);
@@ -106,17 +107,32 @@ internal static class DeckRepick
     }
 }
 
-// The native AttackEnemies finder posts its order for the next tick. Engage checks the foot blacklist
-// independently of the finder. Replace just that read in this method, never the shared ignore map or
-// PathImpossible itself (also used by rescue, work, melee, etc.). All other native engage gates remain.
+// 0.57 shares CanEngage with order planning. Only an actual Engage has an AttackOrder;
+// lend that order to its matching path check once, never to another world, slot or nested order.
 [HarmonyPatch(typeof(CombatSystem), "Engage")]
 internal static class DeckStart
 {
-    static bool Blocked(CharacterCold cold, CharacterId target, long tick, World world, CharacterId self, AttackOrder order)
+    internal readonly record struct Attempt(World World, CharacterId Self, AttackOrder Order);
+    [ThreadStatic] static Attempt? current;
+
+    static void Prefix(World world, CharacterId attacker, AttackOrder order, out Attempt? __state)
     {
-        if (!PursuitSystem.PathImpossible(cold,target,tick)) return false;
-        if (order.Picked || order.Defensive || order.Unprovoked || order.Row is not (null or TaskType.AttackEnemies) ||
-            !DeckWatch.OnDeck(cold) || !Orders.RangedMode(cold)) return true;
+        __state = current;
+        current = !order.Picked && !order.Defensive && !order.Unprovoked && (order.Row is null or TaskType.AttackEnemies) &&
+            (order.Source is TaskSource.Goal or TaskSource.Job) ? new Attempt(world, attacker, order) : null;
+    }
+
+    // Harmony finalizers also run on an exception. Do not retain a world or change the exception.
+    static void Finalizer(Attempt? __state) => current = __state;
+
+    internal static bool Blocked(CharacterCold cold, CharacterId target, long tick, World world, int slot)
+    {
+        bool blocked = PursuitSystem.PathImpossible(cold, target, tick);
+        if (current is not { } a || a.World != world || a.Self.Slot != slot || a.Order.Target != target ||
+            world.Characters.IdOf(slot) != a.Self) return blocked;
+        current = null;
+        if (!blocked || !DeckWatch.OnDeck(cold) || !Orders.RangedMode(cold)) return blocked;
+        var order = a.Order;
         bool ownAttack = order.Source switch {
             TaskSource.Goal => cold.Ai?.FightGoal == TaskType.AttackEnemies,
             TaskSource.Job => (uint)order.Job < (uint)cold.Jobs.Count && cold.Jobs[order.Job].Type == TaskType.AttackEnemies,
@@ -124,23 +140,27 @@ internal static class DeckStart
         };
         // Orders can outlive a seat, a sighting, or an open lane. Revalidate the exact target & generation.
         return !ownAttack || world.SystemOf<AggroSystem>() is not {} look || world.SystemOf<CombatSystem>() is not {} combat ||
-            DeckWatch.Pick(world,self.Slot,cold,look,combat,target.Slot) != target;
+            DeckWatch.Pick(world,slot,cold,look,combat,target.Slot) != target;
     }
+}
 
+// Only replace the foot-path test. Leave the leash, water, health and native mod filters intact.
+[HarmonyPatch(typeof(CombatSystem), "CanEngage")]
+internal static class DeckStartPath
+{
     static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
     {
         var footCheck=AccessTools.Method(typeof(PursuitSystem),nameof(PursuitSystem.PathImpossible));
-        var scoped=AccessTools.Method(typeof(DeckStart),nameof(Blocked));
+        var scoped=AccessTools.Method(typeof(DeckStart),nameof(DeckStart.Blocked));
         int matches=0;
         foreach (var op in instructions) {
             if (!op.Calls(footCheck)) { yield return op; continue; }
             matches++;
-            yield return new CodeInstruction(OpCodes.Ldarg_1).MoveLabelsFrom(op).MoveBlocksFrom(op); // world
-            yield return new CodeInstruction(OpCodes.Ldarg_3); // attacker
-            yield return new CodeInstruction(OpCodes.Ldarg_S,(byte)4); // order
+            yield return new CodeInstruction(OpCodes.Ldarg_0).MoveLabelsFrom(op).MoveBlocksFrom(op); // static: world
+            yield return new CodeInstruction(OpCodes.Ldarg_1); // attacker slot
             yield return new CodeInstruction(OpCodes.Call,scoped);
         }
-        if (matches!=1) throw new InvalidOperationException("Unsupported 0.25.0 Engage path check count: "+matches);
+        if (matches!=1) throw new InvalidOperationException("Unsupported CanEngage path check count: "+matches);
     }
 }
 

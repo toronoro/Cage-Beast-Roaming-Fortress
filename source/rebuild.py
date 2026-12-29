@@ -1,4 +1,4 @@
-"""Build Cage Beast Mobile into an empty output folder. Meitou 0.49.1 win-x64, .NET 11 SDK; no network."""
+"""Build Cage Beast Mobile into an empty output folder. Meitou 0.57.0 win-x64, .NET 11 SDK; no network."""
 from pathlib import Path
 import argparse,json,hashlib,sys,subprocess as sp,tempfile,shutil,contextlib
 src=Path(__file__).resolve().parent

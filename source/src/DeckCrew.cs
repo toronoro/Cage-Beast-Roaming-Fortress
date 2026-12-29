@@ -104,10 +104,13 @@ internal sealed partial class Seats
         }
     }
     // Unlike a living KO, loss evacuates everyone (including bodies) and stays committed even if the bag is put back.
+    // Meitou starts the low counter of LastingIds at one. Reserve zero while awaiting safe ground:
+    // a non-combat hold still owned by the manifest, so StoppedModHolds can release it on failure.
+    internal static readonly CarrierId LandingHold = CarrierId.Of(Entry.Owner, 0);
     bool EvacuateDeck(World w,int n,int b,(LastingId Beast,LastingId Gunner,int Pad) row,Vector3 feet)
     {
-        var t=w.Characters; var c=t.Cold(n)!; int key=unchecked((int)row.Beast.Value);
-        var mine=CarrierId.Of(Entry.Owner,key); var waiting=CarrierId.Of(Entry.Owner+".exit",key);
+        var t=w.Characters; var c=t.Cold(n)!;
+        var mine=DeckOwner(row.Beast); var waiting=LandingHold;
         if (c.ModHold is {} h && h.By!=mine && h.By!=waiting) return true;
         if (!c.CarriedBy.IsNone || c.InSomething!=HeldState.None) {
             if (c.ModHold!=null) { c.ModHold=null; c.ModClip=null; }
