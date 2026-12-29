@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Globalization;
 using System.Linq;
 using System.Numerics;
 using System.Collections.Generic;
@@ -19,11 +20,98 @@ internal sealed partial class Seats
     const string Bow="66169-Newwworld.mod", Ammo="95781-rebirth.mod", Bandit="510-gamedata.base";
     readonly List<(LastingId Beast,LastingId Gunner,int Pad)> crew=[];
     readonly DeckLanding landing = new();
+    // At End the ragdoll system may already have replaced Next by the body root. Sample
+    // the live feet once per beast per tick. The cache is transient; a committed loss is not.
+    readonly Dictionary<LastingId, Vector3> deckGround = [];
+    readonly Dictionary<LastingId, Vector3?> sampled = [];
+    Vector3? Footing(World w, int b, CharacterCold c)
+    {
+        if (sampled.TryGetValue(c.LastingId, out var point)) return point;
+        if (Living(c) && HasPack(c) && !c.Medical!.Incapacitated && c.CarriedBy.IsNone &&
+            w.SystemOf<Meitou.Simulation.Ragdolls.RagdollSystem>()?.WasWhole(w.Characters.IdOf(b)) != true &&
+            DeckLanding.Support(w, Pos(w,b), out var feet)) point = feet;
+        return sampled[c.LastingId] = point;
+    }
+    void ExitTrace(World w, LastingId beast, LastingId who, string phase, string source, Vector3 point) =>
+        log(FormattableString.Invariant($"EXIT tick={w.Tick} beast={beast} occupant={who} {phase}=({point.X:R},{point.Y:R},{point.Z:R}) source={source}"));
     // Exit intent is persistent; retry timers are transient. A lost platform may vanish before its people or navigation return.
     readonly Dictionary<(LastingId Beast,LastingId Gunner,int Pad),long> pendingLanding = [];
     readonly Dictionary<(LastingId Beast,LastingId Gunner,int Pad),Vector3> lostPlatform = [];
-    void DropDeckAt(int i) { lostPlatform.Remove(crew[i]); pendingLanding.Remove(crew[i]); crew.RemoveAt(i); }
+    void DropDeckAt(int i) {
+        var row=crew[i]; lostPlatform.Remove(row); pendingLanding.Remove(row); crew.RemoveAt(i);
+        if (!crew.Exists(other=>other.Beast==row.Beast)) deckGround.Remove(row.Beast);
+    }
     bool started;
+    bool MissingOrigin((LastingId Beast,LastingId Gunner,int Pad) row) =>
+        pendingLanding.TryGetValue(row, out var due) && due == long.MaxValue;
+
+    // DLN1 records KO intent, not a floor. DLS1 means irrevocable loss. Keep the
+    // living carrier’s last step only in its own native tag until the KO exit is settled.
+    const string KoPrefix = "ko1:";
+    readonly HashSet<LastingId> koTags = [];
+    void MarkKo(World w, int b, LastingId beast)
+    {
+        if (!koTags.Add(beast) || !deckGround.TryGetValue(beast,out var p) ||
+            w.Characters.Cold(b)?.LastingId != beast || w.CharacterTags.Get(beast, Entry.Owner) != null) return;
+        w.CharacterTags.Set(w.Characters.IdOf(b), Entry.Owner, FormattableString.Invariant($"{KoPrefix}{p.X:R}:{p.Y:R}:{p.Z:R}"));
+    }
+    static bool KoPoint(string? tag, out Vector3 p)
+    {
+        p = default;
+        if (tag == null || tag.Length > 96 || !tag.StartsWith(KoPrefix,StringComparison.Ordinal)) return false;
+        var fields = tag[KoPrefix.Length..].Split(':');
+        static bool Value(string s, out float f) => float.TryParse(s,NumberStyles.Float,CultureInfo.InvariantCulture,out f);
+        return fields.Length == 3 && Value(fields[0],out p.X) && Value(fields[1],out p.Y) &&
+            Value(fields[2],out p.Z) && float.IsFinite(p.LengthSquared());
+    }
+    bool ClearKo(World w, LastingId beast)
+    {
+        if (w.CharacterTags.Get(beast, Entry.Owner) is not {} tag || !tag.StartsWith(KoPrefix,StringComparison.Ordinal)) return true;
+        var id = w.LastingIds.Find(beast);
+        if (!Try(w,id,out int b) || w.Characters.Cold(b) is not {} c || c.LastingId != beast) return GoneFromStorage(w,beast);
+        if (Living(c) && HasPack(c) && crew.Exists(r=>r.Beast==beast && !lostPlatform.ContainsKey(r))) {
+            // Wake may precede a usable floor. Keep the tag across another load until
+            // a supported step replaces it, the last passenger leaves, or loss commits.
+            if (c.Medical!.Unconscious || Footing(w,b,c) == null) return false;
+        }
+        return w.CharacterTags.Set(id,Entry.Owner,null);
+    }
+
+    void LoseDeck(World w, int b, CharacterCold? bc, (LastingId Beast,LastingId Gunner,int Pad) row)
+    {
+        string source = "deck-support";
+        if (!deckGround.TryGetValue(row.Beast, out var origin))
+        {
+            // A load during KO may leave Previous high above ground. An occupied cage on
+            // this same rig has the last standing point in its existing save field.
+            if (seats.Find(s => s.Beast == row.Beast && !s.Releasing) is {} cage)
+            {
+                origin = cage.Ground; source = cage.GroundSource;
+            }
+            else if (pendingLanding.ContainsKey(row) && KoPoint(w.CharacterTags.Get(row.Beast,Entry.Owner),out origin))
+            {
+                source = "ko-tag";
+            }
+            else
+            {
+                var t = w.Characters;
+                // First-tick loss only: a parked, recycled or already fallen body proves no floor.
+                if (bc == null || pendingLanding.ContainsKey(row) || bc.DiedTick >= 0 && bc.DiedTick != w.Tick ||
+                    !t.Previous[b].Alive || t.Previous[b].Generation != t.Next[b].Generation ||
+                    !float.IsFinite(t.Previous[b].Position.LengthSquared())) {
+                    // No trusted origin. Do not grant a firing station or sample a later body.
+                    pendingLanding[row]=long.MaxValue;
+                    log($"EXIT tick={w.Tick} beast={row.Beast} occupant={row.Gunner} origin=unknown source=none");
+                    return;
+                }
+                // Capture the request even if navigation is absent. TryFind rechecks it on every attempt.
+                origin=t.Previous[b].Position;
+                source = "previous";
+            }
+        }
+        lostPlatform.Add(row,origin); pendingLanding[row]=0;
+        ExitTrace(w,row.Beast,row.Gunner,"origin",source,origin);
+    }
     void DeckTick(World w)
     {
         var t=w.Characters;
@@ -53,39 +141,35 @@ internal sealed partial class Seats
         for(int i=crew.Count-1;i>=0;i--){var row=crew[i];var (beast,id,k)=row;
             bool gotBeast=Try(w,w.LastingIds.Find(beast),out int b);
             var bc=gotBeast?t.Cold(b):null;
-            if (bc!=null) {
-                if (!HasPack(bc) || !Living(bc)) {
-                    if (lostPlatform.TryAdd(row,Pos(w,b))) pendingLanding[row]=0; // Fix the original floor once, even if a bare beast later moves away.
-                } else if (bc.Medical!.Unconscious) pendingLanding.TryAdd(row,0);
+            bool intact=bc!=null && HasPack(bc) && Living(bc);
+            if (!lostPlatform.ContainsKey(row) && !MissingOrigin(row)) {
+                if (intact && bc!=null) {
+                    if (Footing(w,b,bc) is {} support) deckGround[beast]=support;
+                    if (bc.Medical!.Unconscious && pendingLanding.TryAdd(row,0)) MarkKo(w,b,beast);
+                } else if (bc != null || GoneFromStorage(w,beast)) LoseDeck(w,b,bc,row);
             }
             if(!Try(w,w.LastingIds.Find(id),out int n)) {
                 if(GoneFromStorage(w,id)) DropDeckAt(i);
                 continue; // A parked rider keeps this seat until it returns or really disappears.
             }
             var c=t.Cold(n)!;
-            if (lostPlatform.TryGetValue(row,out var feet)) {
+            if (lostPlatform.TryGetValue(row,out var feet) || MissingOrigin(row)) {
                 if (EvacuateDeck(w,n,bc==null?-1:b,row,feet)) DropDeckAt(i);
-                continue;
-            }
-            if(bc==null) {
-                if(GoneFromStorage(w,beast)) {
-                    if(c.ModHold?.By==CarrierId.Of(Entry.Owner,unchecked((int)beast.Value))) {
-                        c.ModHold=null; c.ModClip=null;
-                        if(c.InSomething==HeldState.None && c.CarriedBy.IsNone) {
-                            ref var body=ref t.Next[n];var p=body.Position;
-                            p.Y=w.Walkability.GroundHeight(p.X,p.Z,p.Y);body.Position=p;body.Velocity=Vector3.Zero;
-                        }
-                    }
-                    DropDeckAt(i);
-                }
                 continue;
             }
             var by=CarrierId.Of(Entry.Owner,unchecked((int)beast.Value));
             if(c.ModHold is {} other && other.By!=by) { DropDeckAt(i); continue; }
             if(!c.CarriedBy.IsNone || c.InSomething!=HeldState.None){if(c.ModHold?.By==by){c.ModHold=null;c.ModClip=null;}DropDeckAt(i);continue;}
+            if (!intact || bc==null) continue; // No confirmed floor: never project a rider onto another storey.
             if (pendingLanding.TryGetValue(row,out long due) && w.Tick>=due)
             {
-                if (LandCrew(w,n,b,k)) { RememberEscort(w,b,n,row); DropDeckAt(i); continue; }
+                // A living KO might overlap the roof above. Only use a current position on
+                // the same connected surface; once awake use the new verified feet instead.
+                bool supported = bc.Medical!.Unconscious
+                    ? deckGround.TryGetValue(beast,out var step) && LocalExit(step,Pos(w,b)) &&
+                        DeckLanding.Support(w,Pos(w,b),out var hereKo) && w.Walkability.LineOfSight(step,hereKo)
+                    : Footing(w,b,bc) != null;
+                if (supported && LandCrew(w,n,b,k)) { RememberEscort(w,b,n,row); DropDeckAt(i); continue; }
                 pendingLanding[row]=w.Tick+15; // No guessed ground. Keep following the pad while navigation loads.
             }
             var loc=Vector3.Transform(DeckLayout.Pads[k],pack!.At(w,b,bc));float facing=Yaw(w,b);var here=Pos(w,b)+Rot(loc*Scale(bc),facing);if(c.ModHold?.By!=by)c.ModHold=new CharacterHold(by);
@@ -102,6 +186,7 @@ internal sealed partial class Seats
             else{hot.Yaw=facing+(k==0?0:(DeckLayout.Pads[k].X>0?1:-1)*MathF.PI/2);c.ModClip=new ModClip(Sit,long.MaxValue);}
             if(c.Animation is {} a){a.DrawYaw=hot.Yaw;a.HasDrawYaw=true;}
         }
+        if (koTags.Count!=0) koTags.RemoveWhere(beast=>ClearKo(w,beast));
     }
     // Unlike a living KO, loss evacuates everyone (including bodies) and stays committed even if the bag is put back.
     // Meitou starts the low counter of LastingIds at one. Reserve zero while awaiting safe ground:
@@ -116,11 +201,12 @@ internal sealed partial class Seats
             if (c.ModHold!=null) { c.ModHold=null; c.ModClip=null; }
             return true; // Carry, bed, prison or another platform has authority. Never move the new occupant.
         }
-        ref var body=ref t.Next[n]; feet=LocalExitOrigin(feet,body.Position,b<0 && c.IsPlayer);
+        ref var body=ref t.Next[n];
         float yaw=b<0?0:Yaw(w,b);
-        if (w.Tick>=pendingLanding[row]) {
-            if (landing.TryFind(w,feet,yaw,row.Pad,out var at,compact:true)) {
+        if (!MissingOrigin(row) && w.Tick>=pendingLanding[row]) {
+            if (LocalExit(feet,body.Position) && landing.TryFind(w,feet,yaw,row.Pad,out var at,compact:true)) {
                 c.ModHold=null; c.ModClip=null; body.Position=at; body.Velocity=Vector3.Zero;
+                ExitTrace(w,row.Beast,row.Gunner,"landing","deck",at);
                 return true;
             }
             pendingLanding[row]=w.Tick+15;
@@ -130,8 +216,8 @@ internal sealed partial class Seats
         c.ModClip=null; body.Velocity=Vector3.Zero;
         return false;
     }
-    static Vector3 LocalExitOrigin(Vector3 feet,Vector3 actor,bool strandedPlayer) =>
-        strandedPlayer && Vector2.DistanceSquared(new(feet.X,feet.Z),new(actor.X,actor.Z))>120*120 ? actor : feet;
+    static bool LocalExit(Vector3 feet,Vector3 actor) =>
+        Vector2.DistanceSquared(new(feet.X,feet.Z),new(actor.X,actor.Z))<=120*120;
 
     // Dedicated living-KO/voluntary legacy exit.
     bool LandCrew(World w,int n,int b,int pad)

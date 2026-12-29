@@ -142,7 +142,7 @@ internal sealed partial class Seats : IRemovalVeto
     // alone is not a veto: require this exact occupied row, with no other holder.
     bool OwnsPassenger(CharacterCold c) => !c.LastingId.IsNone && c.CarriedBy.IsNone && c.InSomething==HeldState.None &&
         crew.Exists(row=>row.Gunner==c.LastingId && (c.ModHold is not {} hold || hold.By==DeckOwner(row.Beast) ||
-            hold.By==LandingHold && lostPlatform.ContainsKey(row)));
+            hold.By==LandingHold && (lostPlatform.ContainsKey(row) || MissingOrigin(row))));
     // The engine asks about a wild squad member by member, or once for the parked squad.
     bool Patient(CharacterCold c) => Condition(c)!=DeckCondition.Awake && OwnsPassenger(c);
     bool Patient(World w,CharacterId who) => Try(w,who,out int n) && w.Characters.Cold(n) is {} c && Patient(c);

@@ -4,6 +4,7 @@
 - Mounted crossbowmen now check the firing lane at the client’s new combat check. The exception for an unreachable walking route is limited to automatic attacks from the deck.
 - When retargeting, deck archers use the client’s priorities and targeting restrictions. They still need a clear shot. The current target no longer takes unconditional priority. Manual Attack All uses the standard target finder.
 - A rider waiting for safe ground after losing the saddle remains identifiable to the client’s emergency release system. The client also tracks the persistent IDs of casualties in unloaded wild squads.
+- After the beast dies or loses its saddle, riders and prisoners look for safe footing near the beast’s last supported step, not its falling body. They wait if that surface is unavailable. Without a known nearby foothold, automatic dismounting can remain blocked rather than sending someone to a different floor. A knockout alone does not release prisoners.
 
 ## 0.4.39 — Prisoner transfers, injured riders and pack stacking
 

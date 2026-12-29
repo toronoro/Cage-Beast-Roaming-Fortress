@@ -20,7 +20,9 @@ using Meitou.Simulation.Carriers;
 using Meitou.Simulation.Carrying;
 using Meitou.Simulation.Combat;
 using Meitou.Simulation.Factions;
+using Meitou.Simulation.Items;
 using Meitou.Simulation.Locks;
+using Meitou.Simulation.Navigation;
 using Meitou.Simulation.Perception;
 
 internal static class Contracts
@@ -76,7 +78,161 @@ internal static class Contracts
         Repick();
         Cleanup();
         LandingVeto();
+        Loss(false, false, false);
+        Loss(true, false, true);
+        Loss(false, true, true);
+        Loss(false, false, false, parked:true);
+        Loss(false, false, false, reload:true);
+        Loss(false, true, true, reload:true, deckOnly:true);
+        Loss(true, false, true, deckOnly:true);
+        Loss(true, false, true, deckOnly:true, wakeBlocked:true);
+        Loss(true, false, false, deckOnly:true, wake:true);
+        Loss(true, false, false, deckOnly:true, invalid:true);
         Console.WriteLine($"PASS {patches.Length} automatic patches; carry link, automatic vs manual attacks, native Choice and TargetScore, fetch queue, stopped holds and landing veto");
+    }
+
+    // Two unconnected storeys. The last step is on the upper one. A ragdoll root first
+    // rises above it, then moves far away. The exit must follow neither it nor the pad.
+    static void Loss(bool ko, bool strip, bool delayed, bool parked=false, bool reload=false, bool deckOnly=false,
+        bool wake=false, bool invalid=false, bool wakeBlocked=false)
+    {
+        const float floor = 205;
+        var feet = new Vector3(500, floor, 500);
+        var nav = new NavmeshWalkability((_, _) => 125);
+        void Layers(params float[] levels)
+        {
+            var v = new List<Vector3>(); var f = new List<int[]>();
+            foreach (var y in levels)
+            {
+                int i = v.Count;
+                v.AddRange([new(350,y,350), new(650,y,350), new(650,y,650), new(350,y,650)]);
+                f.Add([i,i+1,i+2,i+3]);
+            }
+            var mesh = NavWorld.Empty.With(new ZoneNavMesh { ZoneX=32, ZoneZ=32, BoundsMin=Vector2.Zero, BoundsMax=new(4608,4608),
+                Vertices=v.ToArray(), Polygons=f.ToArray(), Neighbours=f.Select(_=>new[]{-1,-1,-1,-1}).ToArray(),
+                Kept=f.Select(_=>true).ToArray(), Areas=f.Select(_=>NavArea.Ground).ToArray() });
+            AccessTools.Method(typeof(NavmeshWalkability), "SetWorld").Invoke(nav,[mesh]);
+        }
+        Layers(125, floor);
+        var adapter = (IWalkability)Activator.CreateInstance(typeof(NavWorld).Assembly.GetType("Meitou.Simulation.Navigation.NavAdapter")!, nav)!;
+        using var world = new World(new WorldSettings { Seed=409, Threads=1, PublishSnapshots=false }, adapter, [], new CharacterTable(8));
+        var table = world.Characters;
+        var beast = new CharacterCold { RecordId = Entry.Animal, Medical = new MedicalState([]), Inventory = new Inventory(20,20) };
+        var bag = new ItemInstance { Record = Entry.Bag, Section = "backpack_attach" };
+        beast.Inventory.Items.Add(bag);
+        Assert(beast.Inventory.Backpack == bag, "wearing a saddle");
+        var rider = new CharacterCold { Medical = new MedicalState([]) };
+        var prisoner = new CharacterCold { Medical = new MedicalState([]) };
+        CharacterId Add(CharacterCold c) => table.Spawn(new CharacterHot { Position=feet }, c, 0);
+        var b=Add(beast); var r=Add(rider); var p=Add(prisoner);
+        var carrier=world.LastingIds.GetOrGive(b); var archer=world.LastingIds.GetOrGive(r); var captive=world.LastingIds.GetOrGive(p);
+        Assert(world.CharacterTags.Set(b,"another.mod","untouched"), "test tag");
+        var pack = Activator.CreateInstance(Mod("PackPose"), new object?[] { null });
+        var messages = new List<string>();
+        var seats = (ITickSystem)Activator.CreateInstance(Mod("Seats"), new object?[] { (Action<string>)messages.Add, pack })!;
+        void Step(int tick)
+        {
+            AccessTools.Property(typeof(World), "Tick").SetValue(world, (long)tick);
+            seats.SlowWorld(world);
+            AccessTools.Method(typeof(CharacterTable), "EndTick").Invoke(table,null);
+            AccessTools.Method(typeof(CharacterTable), "BeginTick").Invoke(table,null);
+        }
+        using var memory = new MemoryStream();
+        using var wr = new BinaryWriter(memory);
+        wr.Write(0x3142434d); wr.Write(deckOnly ? 0 : 1);
+        if (!deckOnly) {
+            wr.Write(carrier.Value); wr.Write(0); wr.Write(captive.Value);
+            wr.Write(500f); wr.Write(125f); wr.Write(500f); wr.Write(false);
+        }
+        wr.Write(0); wr.Write(true); wr.Write(1); wr.Write(carrier.Value); wr.Write(archer.Value); wr.Write(0);
+        memory.Position=0; ((IModSaveData)seats).Read(memory);
+        Step(1);
+        bool Held() => (deckOnly || prisoner.IsImprisoned && prisoner.ModHold != null) && rider.ModHold != null;
+        Assert(Held(), "live seats");
+        void Restore()
+        {
+            using var pending = new MemoryStream(); ((IModSaveData)seats).Write(pending);
+            pending.Position=0; ((IModSaveData)seats).Read(pending);
+        }
+        if (parked)
+        {
+            Assert(table.Remove(b), "carrier unload");
+            var stranger = Add(new CharacterCold { Medical = new MedicalState([]) });
+            Assert(stranger != b && world.LastingIds.Find(carrier).IsNone, "do not follow a recycled slot");
+            Step(2);
+            Assert(Held() && !messages.Any(m=>m.StartsWith("EXIT ")), "unload is not a loss");
+            Step(300); // no longer known to LastingIds, not just temporarily absent
+        }
+        else
+        {
+            if (reload) Restore();
+            table.Next[b.Slot].Position=feet+new Vector3(10,26,0);
+            if (ko)
+            {
+                Layers(125, floor, floor+26); // A roof under the lifted root is not our walking surface.
+                beast.Medical.KnockOut(250); Step(2);
+                Assert(Held(), "airborne KO is not a loss");
+                Layers(125, floor);
+                var saved = AccessTools.Method(typeof(CharacterTags), "ForSave").Invoke(world.CharacterTags,[carrier]);
+                var tags = new Dictionary<string,string>((IReadOnlyDictionary<string,string>)saved!);
+                Assert(tags[Entry.Owner] == "ko1:500:205:500", "KO tag in native save data");
+                if (invalid) tags[Entry.Owner] = "ko1:NaN:205:500";
+                world.CharacterTags.Set(b,Entry.Owner,null);
+                AccessTools.Method(typeof(CharacterTags), "Load").Invoke(world.CharacterTags,[carrier,tags]);
+                Restore(); // the previous tick is now the elevated body, not the last step
+                if (wake)
+                {
+                    var moved = feet + new Vector3(132,0,0);
+                    table.Next[b.Slot].Position=moved; beast.Medical=new MedicalState([]); Step(19);
+                    Assert(rider.ModHold == null && world.CharacterTags.Get(carrier,Entry.Owner) == null &&
+                        Vector3.Distance(table.Next[r.Slot].Position,moved) <= 107, "wake uses the living animal’s current floor");
+                    memory.Position=0; ((IModSaveData)seats).Read(memory); Step(20);
+                    beast.Medical.KnockOut(250); table.Next[b.Slot].Position=moved+Vector3.UnitY*26; Step(21);
+                    Assert(world.CharacterTags.Get(carrier,Entry.Owner)=="ko1:632:205:500", "second KO never inherits the first support");
+                    beast.Medical=new MedicalState([]); table.Next[b.Slot].Position=moved; Step(40);
+                    Assert(rider.ModHold == null && world.CharacterTags.Get(carrier,Entry.Owner)==null, "second wake removes tag");
+                    Console.WriteLine("PASS living KO moved >120, wake and second KO"); return;
+                }
+            }
+            if (delayed) Layers(125);
+            if (wakeBlocked)
+            {
+                beast.Medical=new MedicalState([]); Step(3);
+                Assert(Held() && world.CharacterTags.Get(carrier,Entry.Owner)=="ko1:500:205:500", "wake without support");
+                Restore();
+            }
+            if (strip) beast.Inventory.Remove(bag); else beast.DiedTick=4;
+            Step(4);
+            if (invalid)
+            {
+                Step(20);
+                Assert(rider.ModHold?.By == CarrierId.Of(Entry.Owner,0) && rider.ModClip == null &&
+                    messages.Count(m=>m.Contains("origin=unknown"))==1 && world.CharacterTags.Get(carrier,Entry.Owner)==null,
+                    "invalid support stays unarmed pending, never sampled from later corpse");
+                var external = new CharacterHold(CarrierId.Of("another.mod",9));
+                rider.ModHold=external; Step(21);
+                Assert(rider.ModHold == external, "a different holder remains in control");
+                Console.WriteLine("PASS unknown origin, non-combat wait, foreign transfer"); return;
+            }
+            if (delayed)
+            {
+                Assert(Held(), "must not pick the lower floor");
+                Restore();
+                table.Next[b.Slot].Position=feet+new Vector3(-285,-80,-455);
+                Step(20); Assert(Held(), "blocked exit persists after restore and drift");
+                Layers(125, floor); Step(36);
+            }
+        }
+        var ra=table.Next[r.Slot].Position; var pa=table.Next[p.Slot].Position;
+        Assert(world.CharacterTags.Get(carrier,Entry.Owner) == null && world.CharacterTags.Get(carrier,"another.mod") == "untouched", "release only our KO tag");
+        if (ko && deckOnly) Assert(messages.Any(m=>m.Contains("source=ko-tag")), "restored KO support");
+        Assert(!prisoner.IsImprisoned && prisoner.ModHold == null && rider.ModHold == null &&
+            ra.Y == floor && (deckOnly || pa.Y == floor && Vector3.DistanceSquared(ra,pa) >= 64) &&
+            Vector3.Distance(ra,feet) <= 107 && Vector3.Distance(pa,feet) <= 107,
+            $"failed upper-floor landing: rider={ra} held={rider.ModHold!=null} captive={pa} held={prisoner.ModHold!=null}");
+        Assert(messages.Count(m=>m.Contains("origin=(500,205,500) source=")) == (deckOnly ? 1 : 2) &&
+               messages.Count(m=>m.Contains("landing=(")) == (deckOnly ? 1 : 2), "one origin and landing log per occupant");
+        Console.WriteLine($"PASS exit KO={ko} strip={strip} delayed={delayed} parked={parked} reload={reload} deckOnly={deckOnly} wakeBlocked={wakeBlocked}: {ra} {pa}");
     }
 
     static void Orders()

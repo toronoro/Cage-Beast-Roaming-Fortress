@@ -18,14 +18,21 @@ internal sealed class DeckLanding
 
     internal void Reset() { lastTick = -1; placed.Clear(); }
 
+    internal static bool Support(World w, Vector3 feet, out Vector3 from)
+    {
+        from = default;
+        var nav = w.Walkability;
+        if (!float.IsFinite(feet.LengthSquared()) || nav.AwaitsMesh(feet.X, feet.Z)) return false;
+        // Only inset a capsule grazing this edge. Never choose the highest layer below a body.
+        from = nav.SurfacePoint(feet, 1);
+        return nav.IsOnSurface(from.X,from.Z,from.Y) && nav.LineOfSight(from,from);
+    }
+
     internal bool TryFind(World w, Vector3 feet, float yaw, int pad, out Vector3 result, bool compact=false)
     {
         result = default;
         var nav = w.Walkability;
-        if (!float.IsFinite(feet.LengthSquared()) || !float.IsFinite(yaw) || nav.AwaitsMesh(feet.X,feet.Z)) return false;
-        // A walking capsule may graze an edge. Inset from that edge only, without changing its height.
-        var from = nav.SurfacePoint(feet, 1);
-        if (!nav.IsOnSurface(from.X,from.Z,from.Y) || !nav.LineOfSight(from,from)) return false;
+        if (!float.IsFinite(yaw) || !Support(w,feet,out var from)) return false;
         if (w.Tick != lastTick || from != lastOrigin) OccupiedNear(w,from);
         foreach (int radius in compact?LossRadii:Radii)
             for (int i=0; i<(radius==0?1:24); ++i)

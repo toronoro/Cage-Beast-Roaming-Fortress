@@ -24,6 +24,7 @@ internal sealed partial class Seats(Action<string> log, PackPose? pack) : ITickS
         public readonly LastingId Beast = beast, Npc = npc;
         public readonly int Side = side;
         public Vector3 Ground = floor;
+        public string GroundSource = "boarding";
         public bool Releasing;
         public LockState? Door;
         public Fixture? Fixture;
@@ -140,7 +141,7 @@ internal sealed partial class Seats(Action<string> log, PackPose? pack) : ITickS
         var t=w.Characters;var npc=t.Cold(n)!;var a=t.Cold(actor.Slot)!;
         var id=t.IdOf(n);var lasting=w.LastingIds.GetOrGive(id);
         if (lasting.IsNone) return false;
-        var s = new Seat(beast, side, lasting, Pos(w, actor.Slot));
+        var s = new Seat(beast, side, lasting, Pos(w, b));
         var fixture = new Fixture
         {
             Id = s.Key,
@@ -180,6 +181,7 @@ internal sealed partial class Seats(Action<string> log, PackPose? pack) : ITickS
     public void SlowWorld(World w)
     {
         if (identityStart < 0) identityStart = w.Tick;
+        sampled.Clear();
         PruneService(w); DeckTick(w); if (w.Tick % 12 == 0) { BeastBalance.Refresh(w); DiscoverConvoys(w); AnnounceRider(w); }
         for (int i = seats.Count - 1; i >= 0; i--)
             Update(w, seats[i]);
@@ -191,15 +193,16 @@ internal sealed partial class Seats(Action<string> log, PackPose? pack) : ITickS
         var bc = w.LastingIds.Find(s.Beast);
         var pc = w.LastingIds.Find(s.Npc);
         bool gotB = Try(w, bc, out var b), gotN = Try(w, pc, out var n);
-        if (gotB)
+        if (!s.Releasing)
         {
-            var c = t.Cold(b)!;
-            if (!s.Releasing) s.Ground = Pos(w, b); // A loss commits this floor; never follow a bare beast to another storey.
-            if (!HasPack(c) || !Living(c))
+            // Absence is not a loss while the carrier is parked or loading. A KO retains the cage.
+            if (gotB && HasPack(t.Cold(b)!) && Living(t.Cold(b)!)) {
+                if (Footing(w,b,t.Cold(b)!) is {} support) { s.Ground=support; s.GroundSource="cage-support"; }
+            } else if (gotB || GoneFromStorage(w,s.Beast)) {
                 s.Releasing = true;
+                ExitTrace(w,s.Beast,s.Npc,"origin",s.GroundSource,s.Ground);
+            }
         }
-        // An unloaded carrier is not dead. The same rule applies to private saddles and convoys.
-        else if (!s.Releasing && GoneFromStorage(w, s.Beast)) s.Releasing = true;
         if (!gotB || !gotN) UnbindLock(s);
         if (!gotN)
         {
@@ -298,9 +301,11 @@ internal sealed partial class Seats(Action<string> log, PackPose? pack) : ITickS
             return;
         }
         if (w.Tick>=s.RetryExit) {
-            var feet=LocalExitOrigin(s.Ground,Pos(w,n),b<0 && npc.IsPlayer);
+            var feet=s.Ground;
             float yaw=(b<0?0:Yaw(w,b))+MathF.Atan2(SeatLayout.Left(s.Side)?-43:43,(s.Side/2-1)*13);
-            if (landing.TryFind(w,feet,yaw,0,out var p,compact:true)) { Release(w,b,n,s,p); return; }
+            if (LocalExit(feet,Pos(w,n)) && landing.TryFind(w,feet,yaw,0,out var p,compact:true)) {
+                Release(w,b,n,s,p); ExitTrace(w,s.Beast,s.Npc,"landing","cage",p); return;
+            }
             s.RetryExit=w.Tick+15;
         }
         // Keep the original native cage until there is somewhere to stand. Don't undo an independent native exit.
@@ -422,7 +427,7 @@ internal sealed partial class Seats(Action<string> log, PackPose? pack) : ITickS
         {
             var s = new Seat(new(br.ReadUInt64()), br.ReadInt32(), new(br.ReadUInt64()), new(br.ReadSingle(), br.ReadSingle(), br.ReadSingle()))
             {
-                Releasing = br.ReadBoolean()
+                Releasing = br.ReadBoolean(), GroundSource = "saved"
             };
             if(magic==0x3242434d) s.Door=ReadDoor(br);
             if (s.Beast.IsNone || s.Npc.IsNone || !SeatLayout.Valid(s.Side) || !float.IsFinite(s.Ground.LengthSquared()) || restored.Exists(x => x.Npc == s.Npc || x.Beast == s.Beast && x.Side == s.Side))
@@ -436,7 +441,9 @@ internal sealed partial class Seats(Action<string> log, PackPose? pack) : ITickS
         foreach(var old in seats) UnbindLock(old); registry=null;service.Clear();
         seats.Clear();
         seats.AddRange(restored); crew.Clear(); pendingLanding.Clear(); lostPlatform.Clear(); returning.Clear(); landing.Reset(); started=false;
+        sampled.Clear(); deckGround.Clear(); koTags.Clear();
         if(stream.Position < stream.Length) ReadDeck(br);
+        foreach (var row in pendingLanding.Keys) koTags.Add(row.Beast);
         log("restored seats=" + seats.Count);
     }
 
