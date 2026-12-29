@@ -82,15 +82,42 @@ internal static class DeckWatch
     }
 }
 
-// Filter the candidates before picking, not after: a nearer enemy behind a wall must not mask a clear second target.
-[HarmonyPatch(typeof(AggroSystem),nameof(AggroSystem.FindFoe))]
+// Attack All also calls FindFoe, but checks the walking route independently. Leave the shared
+// finder alone; only the automatic goal and job may replace it with a search for a clear shot.
+[HarmonyPatch]
 internal static class DeckAcquire
 {
-    static bool Prefix(AggroSystem __instance,World world,int slot,AggroSystem.FoeFinder finder,ref CharacterId __result)
+    static IEnumerable<MethodBase> TargetMethods()
     {
-        if (finder!=AggroSystem.FoeFinder.Enemies || (uint)slot >= (uint)world.Characters.HighWater || world.Characters.Cold(slot) is not {} c ||
-            !DeckWatch.OnDeck(c) || !Orders.RangedMode(c) || world.SystemOf<CombatSystem>() is not {} combat) return true;
-        __result=DeckWatch.Pick(world,slot,c,__instance,combat); return false;
+        yield return AccessTools.Method(typeof(AiSystem), "FightPick");
+        var job = AccessTools.Inner(typeof(AggroSystem), "AttackJob");
+        yield return AccessTools.Method(job, "CanRun");
+        yield return AccessTools.Method(job, "Start");
+    }
+
+    static CharacterId Find(AggroSystem aggro, World world, int slot, AggroSystem.FoeFinder finder, IReadOnlyDictionary<int, int>? pending)
+    {
+        if (finder == AggroSystem.FoeFinder.Enemies && (uint)slot < (uint)world.Characters.HighWater &&
+            world.Characters.Cold(slot) is {} cold && DeckWatch.OnDeck(cold) && Orders.RangedMode(cold) &&
+            world.SystemOf<CombatSystem>() is {} combat)
+            return DeckWatch.Pick(world,slot,cold,aggro,combat);
+        return aggro.FindFoe(world,slot,finder,pending);
+    }
+
+    static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions, MethodBase original)
+    {
+        var find = AccessTools.Method(typeof(AggroSystem), nameof(AggroSystem.FindFoe));
+        var scoped = AccessTools.Method(typeof(DeckAcquire), nameof(Find));
+        int matches = 0;
+        foreach (var op in instructions)
+        {
+            if (!op.Calls(find)) { yield return op; continue; }
+            // The receiver already on the stack becomes argument zero; preserve the caller’s null guard.
+            yield return new CodeInstruction(OpCodes.Call, scoped).MoveLabelsFrom(op).MoveBlocksFrom(op);
+            matches++;
+        }
+        if (matches != (original.DeclaringType == typeof(AiSystem) ? 5 : 1))
+            throw new InvalidOperationException($"Unexpected FindFoe count in {original.Name}: {matches}");
     }
 }
 

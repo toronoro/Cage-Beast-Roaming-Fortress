@@ -34,10 +34,10 @@ internal sealed partial class Seats
         return id;
     }
     // A pending lift can still attach its old target even though Carrying is empty now.
-    // Do not steal the shoulder or interrupt that order. Recheck at the actual click.
+    // No new stock task will end a fight here. Reject a busy carrier both in the UI and on click.
     static bool FreeShoulder(World w,int slot,CharacterCold c) =>
         (CharacterTask)w.Characters.Next[slot].Task is not (CharacterTask.PickUp or CharacterTask.PutDown) &&
-        CarrySystem.CanCarry(w,c,ordered:true);
+        CarrySystem.CanCarry(w,c,ordered:false);
     static CageIssue Captive(World w,Seat s,out int n)
     {
         n=-1;
