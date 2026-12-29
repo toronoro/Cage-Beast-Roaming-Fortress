@@ -9,6 +9,7 @@ using System.Runtime.Loader;
 using CageBeastMobile;
 using HarmonyLib;
 using Meitou.Data.Characters;
+using Meitou.Data.Gameplay;
 using Meitou.Data.Gameplay.Ai;
 using Meitou.Modding;
 using Meitou.Simulation;
@@ -20,6 +21,7 @@ using Meitou.Simulation.Carrying;
 using Meitou.Simulation.Combat;
 using Meitou.Simulation.Factions;
 using Meitou.Simulation.Locks;
+using Meitou.Simulation.Perception;
 
 internal static class Contracts
 {
@@ -71,9 +73,10 @@ internal static class Contracts
         int check = free.FindIndex(op => op.Calls(canCarry));
         Assert(check > 0 && free[check - 1].LoadsConstant(0), "no ordered lift exception for an active fighter");
         Orders();
+        Repick();
         Cleanup();
         LandingVeto();
-        Console.WriteLine($"PASS {patches.Length} automatic patches; carry link, automatic vs manual attacks, fetch queue, stopped holds and landing veto");
+        Console.WriteLine($"PASS {patches.Length} automatic patches; carry link, automatic vs manual attacks, native Choice and TargetScore, fetch queue, stopped holds and landing veto");
     }
 
     static void Orders()
@@ -99,6 +102,106 @@ internal static class Contracts
         }
         leave.Invoke(null, [outer[3]]);
         Assert(active.GetValue(null) == null, "end attack scope");
+    }
+
+    // A has gone down. B is vetoed by Choice, C is reachable only by a shot, and D loses
+    // to C through the native score hook. Exercise the real patched Consider on an empty map.
+    sealed class Restrictions : ICombatEngageFilter, ITargetScoreFilter
+    {
+        internal CharacterId Refused, Preferred;
+        internal int Asked, Scored;
+        public bool Allows(World world, in EngageAsk ask)
+        {
+            if (ask.Kind != EngageKind.Choice) return true;
+            Asked++;
+            return ask.Target != Refused;
+        }
+        public float Score(World world, in TargetScoreAsk ask)
+        {
+            Scored++;
+            return ask.Target == Preferred ? 100 : 1;
+        }
+    }
+
+    static void Repick()
+    {
+        var consider = AccessTools.Method(typeof(CombatSystem), "Consider");
+        var il = PatchProcessor.GetCurrentInstructions(consider);
+        var scoped = AccessTools.Method(Mod("DeckRepick"), "Blocked");
+        Assert(il.Count(op => op.Calls(scoped)) == 1, "one per-candidate shot gate");
+        string[] Calls(IEnumerable<CodeInstruction> body) => body.Where(i => i.operand is System.Reflection.MethodInfo)
+            .Select(i => (System.Reflection.MethodInfo)i.operand).Select(m => m.DeclaringType!.Name + "." + m.Name).ToArray();
+        var before = Calls(PatchProcessor.GetOriginalInstructions(consider));
+        var after = Calls(il);
+        Assert(before.Select(x => x == "PursuitSystem.PathImpossible" ? "DeckRepick.Blocked" : x).SequenceEqual(after),
+            "preserve every other native check, including leash, allies, Choice and TargetScore");
+        Assert(AccessTools.Method(Mod("DeckRepick"), "Prefix").ReturnType == typeof(void), "native ChooseTarget must run");
+        var filters = new Restrictions();
+        var combat = new CombatSystem([], new(), new(), new(), new());
+        using var world = new World(new WorldSettings { Seed = 409, Threads = 1, PublishSnapshots = false },
+            new OpenGroundWalkability((_, _) => 0), [filters], new CharacterTable(8));
+        var table = world.Characters;
+        var actors = new CharacterCold[5];
+        var ids = new CharacterId[5];
+        var senses = new SenseBlock();
+        var entries = (List<SenseEntry>)AccessTools.Field(typeof(SenseBlock), "EntryList").GetValue(senses)!;
+        for (int i = 0; i < ids.Length; ++i)
+        {
+            actors[i] = new CharacterCold { Medical = new MedicalState([]), Faction = i == 0 ? 1 : 2, SquadId = i };
+            ids[i] = table.Spawn(new CharacterHot { Position = new Vector3(i * 40, 0, 0) }, actors[i], 0);
+            if (i != 0) entries.Add(new SenseEntry { Target = ids[i].Slot, Generation = ids[i].Generation, Seen = true, Tags = SenseTag.Enemy });
+        }
+        actors[1].Medical!.KnockOut(100);
+        filters.Refused = ids[2]; filters.Preferred = ids[3];
+        AccessTools.Method(typeof(CharacterTable), "EndTick").Invoke(table, null);
+        combat.Schedule(world);
+        var q = AccessTools.Inner(typeof(CombatSystem), "Choice");
+        object choice = Activator.CreateInstance(q)!;
+        void Set(string field, object value) => AccessTools.Field(q, field).SetValue(choice, value);
+        Set("Self", ids[0].Slot); Set("Cold", actors[0]); Set("Current", ids[1].Slot); Set("Kind", TargetChoiceKind.Fight);
+        Set("Best", -1); Set("BestScore", -100f); Set("Protectee", -1);
+        var active = AccessTools.Field(Mod("DeckRepick"), "current");
+        var scope = AccessTools.Inner(Mod("DeckRepick"), "Scope");
+        var look = new AggroSystem(FactionRelations.Build(Array.Empty<FactionData>()));
+        object Scope(SenseBlock? contacts, float range = 500f) => Activator.CreateInstance(scope, world, ids[0].Slot, actors[0], look, contacts, range, 400f)!;
+        void Consider(int i)
+        {
+            object[] input = [world, choice, ids[i].Slot, false];
+            consider.Invoke(combat, input);
+            choice = input[1];
+        }
+        actors[0].Ignore(IgnoreKey.Of(ids[3]), 100);
+        try
+        {
+            Consider(3);
+            Assert(filters.Asked == 0, "outside deck scope the path is blocked");
+            active.SetValue(null, Scope(null));
+            Consider(2);
+            Assert(filters.Asked == 0, "no ammunition or senses must not fall back to walking");
+            active.SetValue(null, Scope(senses, 1f));
+            Consider(2);
+            Assert(filters.Asked == 0, "reachable on foot but outside crossbow range");
+            active.SetValue(null, Scope(senses));
+            var seen = entries[1];
+            entries[1] = seen with { Generation = seen.Generation + 1 }; Consider(2);
+            entries[1] = seen with { Tags = SenseTag.Enemy | SenseTag.Ally }; Consider(2);
+            entries[1] = seen with { Seen = false }; Consider(2);
+            entries[1] = seen;
+            Assert(filters.Asked == 0, "recycled target, ally or stale contact");
+            Set("Kind", TargetChoiceKind.Join); Consider(3);
+            Assert(filters.Asked == 0, "joining a fight still needs the walking route");
+            Set("Kind", TargetChoiceKind.Fight);
+            for (int i = 1; i <= 4; i++) Consider(i);
+            Assert(filters.Asked == 3 && filters.Scored == 2 && (int)AccessTools.Field(q, "Best").GetValue(choice)! == ids[3].Slot,
+                $"Choice and TargetScore: asked {filters.Asked}, scored {filters.Scored}");
+            // Same geometry and order, now favour the farther D: a closest-only chooser must fail.
+            filters.Preferred = ids[4];
+            Set("Best", -1); Set("BestScore", -100f);
+            for (int i = 1; i <= 4; i++) Consider(i);
+            Assert(filters.Asked == 6 && filters.Scored == 4 && (int)AccessTools.Field(q, "Best").GetValue(choice)! == ids[4].Slot,
+                "the stock ranking uses a changed filter score, not just the nearest candidate");
+        }
+        finally { active.SetValue(null, null); }
     }
 
     static void LandingVeto()

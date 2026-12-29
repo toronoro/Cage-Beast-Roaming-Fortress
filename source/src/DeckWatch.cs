@@ -51,24 +51,35 @@ internal static class DeckWatch
             (t,from,at,velocity,range,speed) => DeckLane.Clear(combat,world,slot,t,from,at,velocity,c.Faction,speed));
     }
 
+    internal static bool TryShot(CharacterCold c, in CombatSlot state, out float range, out float speed)
+    {
+        range = speed = 0;
+        if (!StandingOrder(c.Orders,c.InCombat) || c.SlaveState==1 || c.Fleeing || c.WaterState==3 ||
+            c.Medical is not { Incapacitated:false, Prone:false, BothArmsWork:true } || c.Fighter?.Crossbow is not {} bow) return false;
+        int carried = state.Loaded > 0 ? -1 : Ammunition.FirstCarried(c.Inventory,bow.Data);
+        if (state.Loaded<=0 && !bow.InfiniteAmmo && carried<0) return false;
+        var kind=state.Loaded>0 ? state.LoadedKind : bow.Data.KindAt(Math.Max(0,carried));
+        range=bow.Stats.Range*(kind?.RangeMult??1);
+        speed=bow.Stats.ShotSpeed*(kind?.SpeedMult??1);
+        return range > 0;
+    }
+
+    internal static bool CanTarget(CharacterCold c, CharacterCold other) =>
+        other is { Medical.Incapacitated:false, IsImprisoned:false, CarriedBy.IsNone:true } &&
+        !(c.IsPlayer && other.IsPlayer) && other.Faction!=c.Faction && other.WaterState!=3;
+
     internal static CharacterId Select(CharacterTable table,int slot,CharacterCold c,System.Collections.Generic.IReadOnlyList<SenseEntry> contacts,
         CombatSlot state,int prefer,Func<int,bool> hostileOwner,Func<int,Vector3,Vector3,Vector3,float,float,bool> clear)
     {
-        if (!StandingOrder(c.Orders,c.InCombat) || c.SlaveState==1 || c.Fleeing || c.WaterState==3 ||
-            c.Medical is not { Incapacitated:false, Prone:false, BothArmsWork:true } || c.Fighter?.Crossbow is not {} bow) return CharacterId.None;
+        if (!TryShot(c, state, out float range, out float speed)) return CharacterId.None;
         var prev=table.Previous;
-        int carried=Ammunition.FirstCarried(c.Inventory,bow.Data);
-        if (state.Loaded<=0 && !bow.InfiniteAmmo && carried<0) return CharacterId.None;
-        var kind=state.Loaded>0 ? state.LoadedKind : bow.Data.KindAt(Math.Max(0,carried));
-        float range=bow.Stats.Range*(kind?.RangeMult??1), speed=bow.Stats.ShotSpeed*(kind?.SpeedMult??1);
         var from=prev[slot].Position; float best=float.PositiveInfinity; var pick=CharacterId.None;
         foreach (var e in contacts)
         {
             int t=e.Target;
             if (t==slot || (uint)t>=(uint)prev.Length || !prev[t].Alive || !HostileContact(e,prev[t].Generation)) continue;
             var other=table.Cold(t);
-            if (other is not { Medical.Incapacitated:false, IsImprisoned:false, CarriedBy.IsNone:true } || (c.IsPlayer && other.IsPlayer) ||
-                other.Faction==c.Faction || other.WaterState==3 || other.SlaveState==1 && !hostileOwner(other.SlaveOwner)) continue;
+            if (other is null || !CanTarget(c,other) || other.SlaveState==1 && !hostileOwner(other.SlaveOwner)) continue;
             var id=new CharacterId(t,e.Generation); var at=prev[t].Position;
             // From this station the bolt needs a clear lane, not a walking route to the target.
             if (!InReach(from,at,range)) continue;
@@ -121,16 +132,76 @@ internal static class DeckAcquire
     }
 }
 
-// During a normal automatic fight the native controller periodically reconsiders its target.
-// Deliberate player picks, self-defence, non-archers, ground fighters and the carrier keep the stock chooser.
-[HarmonyPatch(typeof(CombatSystem),"ChooseTarget")]
+// Never choose on behalf of the game during a fight. Remember just this automatic shooter’s
+// ballistics for one native choice, including its engaged, threat and fallback candidate passes.
+[HarmonyPatch(typeof(CombatSystem), "ChooseTarget")]
 internal static class DeckRepick
 {
-    static bool Prefix(CombatSystem __instance,World world,int i,in CombatSlot s,CharacterCold cold,ref int __result)
+    internal readonly record struct Scope(World World, int Slot, CharacterCold Archer, AggroSystem? Look,
+        SenseBlock? Senses, float Range, float Speed);
+    [ThreadStatic] static Scope? current;
+
+    static void Prefix(World world, int i, in CombatSlot s, CharacterCold cold, out Scope? __state)
     {
+        __state = current;
+        current = null;
         if (s.Picked || cold.Running is not {Row:TaskType.AttackEnemies,Source:TaskSource.Goal or TaskSource.Job} ||
-            !DeckWatch.OnDeck(cold) || !Orders.RangedMode(cold) || world.SystemOf<AggroSystem>() is not {} look) return true;
-        __result=DeckWatch.Pick(world,i,cold,look,__instance,s.TargetSlot).Slot; return false;
+            !DeckWatch.OnDeck(cold) || !Orders.RangedMode(cold)) return;
+        var look = world.SystemOf<AggroSystem>();
+        var senses = look != null && look.Settings.AttackOnSight && look.Relations.Contains(cold.Faction) ? look.SensesOf(i) : null;
+        if (!DeckWatch.TryShot(cold, s, out float range, out float speed)) senses = null;
+        current = new Scope(world, i, cold, look, senses, range, speed);
+    }
+
+    static void Finalizer(Scope? __state) => current = __state;
+
+    internal static bool Blocked(CharacterCold cold, CharacterId target, long tick, CombatSystem combat, World world,
+        int slot, TargetChoiceKind kind)
+    {
+        if (kind != TargetChoiceKind.Fight || current is not {} q || q.World != world || q.Slot != slot || q.Archer != cold)
+            return PursuitSystem.PathImpossible(cold,target,tick);
+
+        // TryGet uses the native binary search by slot and generation. Never rescan all contacts
+        // for one candidate. A walkable path is no substitute for a clear shot.
+        if (q.Look is null || q.Senses is null || !q.Senses.TryGet(target, out var e) || !DeckWatch.HostileContact(e,target.Generation)) return true;
+        var table = world.Characters;
+        int t = target.Slot;
+        var prev = table.Previous;
+        if (t == slot || (uint)t >= (uint)prev.Length || !prev[t].Alive || prev[t].Generation != target.Generation ||
+            table.Cold(t) is not {} other || !DeckWatch.CanTarget(cold,other) ||
+            other.SlaveState == 1 && !AggroSystem.IsEnemy(q.Look.Relations,cold.Faction,other.SlaveOwner)) return true;
+        var from = prev[slot].Position;
+        var to = prev[t].Position;
+        return !DeckWatch.InReach(from,to,q.Range) || !DeckLane.Clear(combat,world,slot,t,from,to,prev[t].Velocity,cold.Faction,q.Speed);
+    }
+}
+
+// Consider is also used for joining a fight. Pass the actual choice kind and slot; leave
+// leash, friendly-fire rules, Choice vetoes and the final TargetScore entirely native.
+[HarmonyPatch(typeof(CombatSystem), "Consider")]
+internal static class DeckRepickPath
+{
+    static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+    {
+        var choice = AccessTools.Inner(typeof(CombatSystem), "Choice");
+        var slot = AccessTools.Field(choice, "Self");
+        var kind = AccessTools.Field(choice, "Kind");
+        var path = AccessTools.Method(typeof(PursuitSystem), nameof(PursuitSystem.PathImpossible));
+        var scoped = AccessTools.Method(typeof(DeckRepick), nameof(DeckRepick.Blocked));
+        int matches = 0;
+        foreach (var op in instructions)
+        {
+            if (!op.Calls(path)) { yield return op; continue; }
+            matches++;
+            yield return new CodeInstruction(OpCodes.Ldarg_0).MoveLabelsFrom(op).MoveBlocksFrom(op); // combat
+            yield return new CodeInstruction(OpCodes.Ldarg_1); // world
+            yield return new CodeInstruction(OpCodes.Ldarg_2); // ref Choice
+            yield return new CodeInstruction(OpCodes.Ldfld, slot);
+            yield return new CodeInstruction(OpCodes.Ldarg_2);
+            yield return new CodeInstruction(OpCodes.Ldfld, kind);
+            yield return new CodeInstruction(OpCodes.Call, scoped);
+        }
+        if (matches != 1) throw new InvalidOperationException("Unexpected Consider path check count: " + matches);
     }
 }
 

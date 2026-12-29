@@ -2,6 +2,7 @@
 
 - Adapted prisoner and casualty transfers to the client’s shoulder link. An outdated link could stop saddle commands and leave riders suspended after loading a prisoner.
 - Mounted crossbowmen now check the firing lane at the client’s new combat check. The exception for an unreachable walking route is limited to automatic attacks from the deck.
+- When retargeting, deck archers use the client’s priorities and targeting restrictions. They still need a clear shot. The current target no longer takes unconditional priority. Manual Attack All uses the standard target finder.
 - A rider waiting for safe ground after losing the saddle remains identifiable to the client’s emergency release system. The client also tracks the persistent IDs of casualties in unloaded wild squads.
 
 ## 0.4.39 — Prisoner transfers, injured riders and pack stacking
